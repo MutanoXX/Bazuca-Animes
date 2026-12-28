@@ -1,10 +1,11 @@
--- Luau | Bazuca para Animais v2.5 | PlaceId 105595312059255 (arquivo único)
+-- Luau | Bazuca para Animais v2.6 | PlaceId 105595312059255 (arquivo único)
 if not game:IsLoaded() then game.Loaded:Wait() end
 local CFG = {
 	tecla = "RightShift",
 	espLigado = false, espRaridade = true, espArea = true, espDistancia = true,
 	espSoAcessiveis = true, espTracer = false, espCompacto = true, espMeusPets = false,
 	espUnicos = false, espAlcanceMax = 2500, espMaxItens = 40, espMaxHighlight = 15, espEspecies = {}, espOrdem = "Distância", cfgVersao = 4, secoesFechadas = {}, areaNomes = {}, capPularAnim = false, arcoPreferido = "", capFallbackQualquer = true, usarMarcador = true,
+	webhookUrl = "", webhookAtivo = true, webhookMin = 20, webhookErros = true,
 	capLigado = false, capDelayExtra = 0.3, capMargemPredicao = 0.4, capEvitarSaida = true,
 	capAlcanceMax = 6000, capEspecies = {}, capRetryHunt = true, capIgnorarLimite = false,
 	capPrioridade = "Raridade", capLimite = 0, capAreaMin = 1, capAreaMax = 99,
@@ -52,6 +53,7 @@ end
 local UI = { log = function() end, toast = function() end, retema = function() end }
 local logLinhas = {}
 local ultimaMsg = {}
+local enviarErroWebhook -- definido no módulo Discord (mais abaixo)
 local function registrarNotificacao(msg, tipo)
 	local chave, agora = tostring(msg), os.clock()
 	if ultimaMsg[chave] and agora - ultimaMsg[chave] < 6 then return end -- anti-spam: mesma mensagem em <6 s é ignorada
@@ -61,7 +63,10 @@ local function registrarNotificacao(msg, tipo)
 	if #logLinhas > 20 then table.remove(logLinhas, 1) end
 	pcall(UI.log, linha, tipo)
 	if tipo then pcall(UI.toast, tostring(msg), tipo) end
+	if enviarErroWebhook and (tipo == "erro" or string.sub(tostring(msg), 1, 4) == "Erro") then pcall(enviarErroWebhook, tostring(msg)) end
 end
+local wh = { ev = {}, inicio = os.clock(), proximo = 0, fila = {}, errosVistos = {}, errosRecentes = {}, ultimaCaptura = nil }
+local function evento(nome) wh.ev[nome] = (wh.ev[nome] or 0) + 1 end
 local SUFIXOS_ABREV = { { 1e33, "Dc" }, { 1e30, "No" }, { 1e27, "Oc" }, { 1e24, "Sp" }, { 1e21, "Sx" }, { 1e18, "Qi" }, { 1e15, "Qa" },
 	{ 1e12, "T" }, { 1e9, "B" }, { 1e6, "M" }, { 1e3, "K" } }
 local function abreviar(n)
@@ -877,6 +882,8 @@ local function executarFluxo(alvo)
 		local h = cap.historico[1]
 		registrarNotificacao("Capturou " .. h.petId .. " [" .. h.rarity .. "] " .. h.mut .. " " .. h.size, "ok")
 		cap.ultimaAcao = "capturou " .. h.petId
+		evento("capturas")
+		wh.ultimaCaptura = h.petId .. " [" .. h.rarity .. "] " .. h.mut .. " " .. h.size
 		return "ok"
 	end
 	if precisaCacar(extra) then
@@ -899,6 +906,7 @@ local function executarFluxo(alvo)
 		return "espera"
 	end
 	cap.falhas = cap.falhas + 1
+	evento("recusadas")
 	cap.bloq[alvo.m] = os.clock() + 20
 	cap.ultimaAcao = "falhou: " .. tostring(extra)
 	registrarNotificacao("Capture recusado (" .. alvo.petId .. "): " .. tostring(extra), "erro")
@@ -981,6 +989,7 @@ local function equiparArco(id)
 	local ok, res = invocar("BuyBow", { id = id })
 	if ok and type(res) == "table" and res.ok == true then
 		mesclarEstado(res.state)
+		evento("arcos")
 		registrarNotificacao("Arco: " .. tostring(res.message or id), "ok")
 		return true
 	end
@@ -1060,6 +1069,7 @@ local function irAoTreino(forcar)
 	if not (hum and root) then return false end
 	treino.alvo = alvo
 	treino.estado = "indo ao treino"
+	evento("idas")
 	if CFG.treinoModo == "Teleporte" then
 		root.CFrame = CFrame.lookAt(alvo, alvo + Vector3.new(0, 0, -1)) -- de frente para o dummy
 		root.AssemblyLinearVelocity = Vector3.zero
@@ -1128,6 +1138,7 @@ local function tentarUpgrade()
 		if subiu then
 			treino.falhasUpg = 0
 			treino.upgFeitos = treino.upgFeitos + 1
+			evento("upgrades")
 			registrarNotificacao("Upgrade do treino feito" .. (nivel and (" · nível " .. nivel) or ""), "ok")
 		elseif sabe then
 			treino.falhasUpg = treino.falhasUpg + 1
@@ -1479,6 +1490,149 @@ local function iniciarAnimacao()
 					anim.snapB, anim.snapA = anim.snapA, fotoInterface()
 				end
 			end)
+		end
+	end)
+end
+local function httpPost(url, corpo)
+	local req = (type(request) == "function" and request) or (type(http_request) == "function" and http_request)
+		or (syn and syn.request) or (fluxus and fluxus.request)
+	if not req then return false, "executor sem request/http_request" end
+	local ok, res = pcall(req, { Url = url, Method = "POST", Headers = { ["Content-Type"] = "application/json" }, Body = HttpService:JSONEncode(corpo) })
+	if not ok then return false, tostring(res) end
+	local code = tonumber(res and (res.StatusCode or res.Status)) or 0
+	return code >= 200 and code < 300, tostring(code)
+end
+local function urlWebhook()
+	local u = tostring(CFG.webhookUrl or "")
+	if u ~= "" and (string.find(u, "^https://discord%.com/api/webhooks/") or string.find(u, "^https://discordapp%.com/api/webhooks/")
+		or string.find(u, "^https://[%w]+%.discord%.com/api/webhooks/")) then return u end
+	return nil
+end
+local function fmtTempo(seg)
+	seg = math.floor(seg)
+	local h, m = math.floor(seg / 3600), math.floor(seg % 3600 / 60)
+	if h > 0 then return h .. "h " .. m .. "min" end
+	return m .. "min"
+end
+local function sinalNum(n) return (n >= 0 and "+" or "-") .. abreviar(math.abs(n)) end
+local function enfileirar(embed)
+	if not CFG.webhookAtivo or not urlWebhook() then return end
+	if #wh.fila >= 12 then table.remove(wh.fila, 1) end
+	wh.fila[#wh.fila + 1] = { username = "Bazuca", embeds = { embed } }
+end
+local function rodape()
+	return { text = "Bazuca v2.6 · " .. tostring(lp.DisplayName or lp.Name) }
+end
+local function montarRelatorio(titulo, cor)
+	local coins, rg = tonumber(S.coins) or 0, rangeAtual()
+	local ev = wh.ev
+	local periodo = (os.clock() - (wh.ultimoRelatorio or wh.inicio)) / 60
+	local dCoins = coins - (wh.coinsUlt or coins)
+	local dRange = rg - (wh.rangeUlt or rg)
+	local function oo(v) return v and "ON" or "OFF" end
+	local frases = {}
+	if (ev.capturas or 0) > 0 then frases[#frases + 1] = "capturou " .. ev.capturas end
+	if (ev.recusadas or 0) > 0 then frases[#frases + 1] = ev.recusadas .. " recusada(s)" end
+	if (ev.upgrades or 0) > 0 then frases[#frases + 1] = ev.upgrades .. " upgrade(s) do treino" end
+	if (ev.idas or 0) > 0 then frases[#frases + 1] = ev.idas .. " ida(s) ao treino" end
+	if (ev.arcos or 0) > 0 then frases[#frases + 1] = "equipou arco " .. ev.arcos .. "x" end
+	if (ev.erros or 0) > 0 then frases[#frases + 1] = ev.erros .. " erro(s)" end
+	local resumo = #frases > 0 and ("Neste período: " .. table.concat(frases, ", ") .. ".") or "Neste período: nada foi executado (tudo parado)."
+	if wh.ultimaCaptura then resumo = resumo .. "\nÚltima captura: " .. wh.ultimaCaptura end
+	local embed = {
+		title = titulo, color = cor,
+		description = string.format("**%s** · ativo há %s", tostring(lp.DisplayName or lp.Name), fmtTempo(os.clock() - wh.inicio)),
+		fields = {
+			{ name = "💰 Money", value = string.format("**%s**\n%s em %.0f min", abreviar(coins), sinalNum(dCoins), periodo), inline = true },
+			{ name = "🎯 Range", value = string.format("**%s**\n%s em %.0f min", rg > 0 and abreviar(rg) or "?", sinalNum(dRange), periodo), inline = true },
+			{ name = "🐾 Capturas", value = string.format("+%d agora\n%d na sessão", ev.capturas or 0, cap.sessao or 0), inline = true },
+			{ name = "⚙️ Ligado", value = string.format("ESP %s · Captura %s · Treino %s", oo(CFG.espLigado), oo(CFG.capLigado), oo(CFG.treinoAuto)), inline = false },
+			{ name = "📝 Resumo", value = resumo, inline = false },
+		},
+		footer = rodape(), timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+	}
+	wh.coinsUlt, wh.rangeUlt, wh.ultimoRelatorio = coins, rg, os.clock()
+	wh.ev = {}
+	return embed
+end
+enviarErroWebhook = function(msg)
+	if not CFG.webhookErros then return end
+	wh.ev.erros = (wh.ev.erros or 0) + 1
+	local chave = string.sub(msg, 1, 80)
+	local agora = os.clock()
+	if wh.errosVistos[chave] and agora - wh.errosVistos[chave] < 120 then return end -- mesmo erro: 1 vez a cada 2 min
+	wh.errosVistos[chave] = agora
+	local recentes = {}
+	for _, t in ipairs(wh.errosRecentes) do if agora - t < 600 then recentes[#recentes + 1] = t end end
+	wh.errosRecentes = recentes
+	if #recentes >= 8 then return end -- no máx. 8 erros por 10 min
+	wh.errosRecentes[#wh.errosRecentes + 1] = agora
+	enfileirar({
+		title = "⚠️ Erro no script", color = 0xE74C3C,
+		description = "```\n" .. string.sub(msg, 1, 1500) .. "\n```",
+		fields = {
+			{ name = "Jogador", value = tostring(lp.DisplayName or lp.Name), inline = true },
+			{ name = "Money / Range", value = abreviar(tonumber(S.coins) or 0) .. " / " .. (rangeAtual() > 0 and abreviar(rangeAtual()) or "?"), inline = true },
+		},
+		footer = rodape(), timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+	})
+end
+local function enviarRelatorioAgora(titulo, cor)
+	if not urlWebhook() then registrarNotificacao("Discord: cole o link do webhook na aba Config", "erro"); return end
+	enfileirar(montarRelatorio(titulo or "📊 Relatório do Bazuca", cor or 0x9B59FF))
+end
+local function iniciarWebhook()
+	if wh.iniciado then return end
+	wh.iniciado = true
+	if CFG.webhookUrl == nil or CFG.webhookUrl == "" then
+		local ge = type(getgenv) == "function" and getgenv() or nil
+		local v = (ge and ge.BAZUCA_WEBHOOK) or shared.BAZUCA_WEBHOOK
+		if type(v) == "string" then CFG.webhookUrl = v end
+	end
+	wh.proximo = os.clock() + CFG.webhookMin * 60
+	task.spawn(function() -- envio: 1 mensagem a cada 2,5 s; 429 = espera e tenta de novo
+		local falhas = 0
+		while vivo do
+			task.wait(1)
+			local item = wh.fila[1]
+			local url = urlWebhook()
+			if item and url and CFG.webhookAtivo then
+				local ok, info = httpPost(url, item)
+				if ok then
+					table.remove(wh.fila, 1)
+					falhas = 0
+					task.wait(1.5)
+				elseif info == "429" then
+					task.wait(6)
+				else
+					falhas = falhas + 1
+					if falhas >= 3 then
+						table.remove(wh.fila, 1)
+						falhas = 0
+						pcall(function() warn("[Bazuca] webhook falhou: " .. tostring(info)) end)
+					else
+						task.wait(4)
+					end
+				end
+			elseif item and not url then
+				wh.fila = {}
+			end
+		end
+	end)
+	task.spawn(function()
+		task.wait(10) -- deixa o State chegar
+		if CFG.webhookAtivo and urlWebhook() then
+			wh.coinsUlt, wh.rangeUlt = tonumber(S.coins) or 0, rangeAtual()
+			enfileirar(montarRelatorio("✅ Bazuca iniciado", 0x2ECC71))
+		else
+			wh.coinsUlt, wh.rangeUlt = tonumber(S.coins) or 0, rangeAtual()
+		end
+		while vivo do
+			task.wait(5)
+			if os.clock() >= wh.proximo then
+				wh.proximo = os.clock() + math.max(1, CFG.webhookMin) * 60
+				pcall(enfileirar, montarRelatorio("📊 Relatório do Bazuca", 0x9B59FF))
+			end
 		end
 	end)
 end
@@ -2232,6 +2386,35 @@ local function construirUI()
 		end)
 		registrar(card, label, pg)
 	end
+	local function campoTexto(pg, label, tbl, chave, dica)
+		local pai, tam = slot(pg, 46, true)
+		local card = criar("Frame", { Size = tam, BackgroundTransparency = 0.3, ZIndex = 15, BorderSizePixel = 0 }, pai)
+		canto(card, 9)
+		local st = criar("UIStroke", { Transparency = 0.5 }, card)
+		local lbl = criar("TextLabel", { Size = UDim2.new(0.3, 0, 1, 0), Position = UDim2.fromOffset(9, 0), BackgroundTransparency = 1, Font = F_SEMI,
+			Text = label, TextSize = 11, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 16 }, card)
+		local caixa = criar("TextBox", { Size = UDim2.new(0.66, -8, 0, 28), Position = UDim2.new(0.32, 0, 0.5, -14), Font = F_BOLD, Text = "",
+			PlaceholderText = dica, TextSize = 10, ClearTextOnFocus = false, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 16, BorderSizePixel = 0 }, card)
+		canto(caixa, 6)
+		local function mostrar()
+			local v = tostring(tbl[chave] or "")
+			caixa.Text = v == "" and "" or ("..." .. string.sub(v, -10))
+		end
+		mostrar()
+		caixa.Focused:Connect(function() caixa.Text = tostring(tbl[chave] or "") end)
+		caixa.FocusLost:Connect(function()
+			local t = string.gsub(caixa.Text, "%s+", "")
+			if t == "" then tbl[chave] = ""
+			elseif not string.find(t, "^%.%.%.") then tbl[chave] = t end
+			mudou()
+			mostrar()
+		end)
+		ligar(function()
+			card.BackgroundColor3 = TEMA.card; st.Color = TEMA.stroke; lbl.TextColor3 = TEMA.txt
+			caixa.BackgroundColor3 = TEMA.bgDeep; caixa.TextColor3 = TEMA.acc; caixa.PlaceholderColor3 = TEMA.mut
+		end)
+		registrar(card, label, pg)
+	end
 	local function seletorValor(pg, label, getTexto, getItens, aplicar)
 		local pai, tam, pos = slot(pg, 46, false)
 		local card = criar("TextButton", { Size = tam, Position = pos, Text = "", AutoButtonColor = false, BackgroundTransparency = 0.3,
@@ -2558,6 +2741,13 @@ local function construirUI()
 	secao(pgCfg, "Desempenho", true)
 	slider(pgCfg, "Limite de FPS (0 = sem limite)", CFG, "fpsLimit", 0, 240, 10, function(v) return v == 0 and "sem limite" or tostring(math.floor(v)) end)
 	toggle(pgCfg, "Modo performance (ESP 10 Hz)", CFG, "perf")
+	secao(pgCfg, "Discord (webhook)")
+	toggle(pgCfg, "Enviar notificações ao Discord", CFG, "webhookAtivo")
+	campoTexto(pgCfg, "Link do webhook", CFG, "webhookUrl", "https://discord.com/api/webhooks/...")
+	slider(pgCfg, "Relatório a cada", CFG, "webhookMin", 5, 120, 5, function(v) return math.floor(v) .. " min" end, function() wh.proximo = os.clock() + CFG.webhookMin * 60 end)
+	toggle(pgCfg, "Enviar erros do script", CFG, "webhookErros")
+	acao(pgCfg, "Enviar relatório de teste agora", function() enviarRelatorioAgora("🧪 Teste do Bazuca", 0x3498DB); registrarNotificacao("Teste enfileirado (chega em alguns segundos)", "info") end)
+	nota(pgCfg, "O relatório traz money, range, capturas e o que o script executou. Erros são enviados na hora (no máx. 1 igual a cada 2 min). Para não deixar o link no GitHub, cole aqui ou defina getgenv().BAZUCA_WEBHOOK antes do loadstring.")
 	local btnTecla
 	local esperandoTecla = false
 	secao(pgCfg, "Atalhos e dados")
@@ -2874,7 +3064,7 @@ local function iniciar()
 		if CFG.raridadesCap[n] == nil then CFG.raridadesCap[n] = true end
 	end
 	apiUI = construirUI()
-	registrarNotificacao("Bazuca v2.5 carregado", "info")
+	registrarNotificacao("Bazuca v2.6 carregado", "info")
 	if not resolverRemotes() then
 		registrarNotificacao("Remotes Archery não encontrados (PlaceId correto?)", "erro")
 		return
@@ -2901,6 +3091,7 @@ local function iniciar()
 	iniciarTreino()
 	iniciarLeituraRange()
 	iniciarAnimacao()
+	iniciarWebhook()
 end
 local function fechar()
 	if not vivo then return end
@@ -2919,5 +3110,6 @@ env.BazucaAnimais = { Fechar = fechar }
 local okBoot, errBoot = pcall(iniciar)
 if not okBoot then
 	warn("[Bazuca] erro no bootstrap: " .. tostring(errBoot))
+	pcall(function() if iniciarWebhook then iniciarWebhook() end end)
 	pcall(registrarNotificacao, "Erro no bootstrap: " .. tostring(errBoot), "erro")
 end
