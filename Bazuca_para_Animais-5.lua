@@ -1,4 +1,4 @@
--- Luau | Bazuca para Animais v2.6 | PlaceId 105595312059255 (arquivo único)
+-- Luau | Bazuca para Animais v2.9 | PlaceId 105595312059255 (arquivo único)
 if not game:IsLoaded() then game.Loaded:Wait() end
 local CFG = {
 	tecla = "RightShift",
@@ -9,11 +9,13 @@ local CFG = {
 	capLigado = false, capDelayExtra = 0.3, capMargemPredicao = 0.4, capEvitarSaida = true,
 	capAlcanceMax = 6000, capEspecies = {}, capRetryHunt = true, capIgnorarLimite = false,
 	capPrioridade = "Raridade", capLimite = 0, capAreaMin = 1, capAreaMax = 99,
+	cicloHibrido = false, capSoFaltantes = false, capMaxPorEspecie = 0, capOrdemEspecie = {},
+	treinoPararNaArea = false,
 	cacaAuto = true, cacaModo = "Andar", cacaTimeout = 20,
 	cacaPonto = { x = -3.7415547370910646, y = 3, z = 2.9000000953674318 }, -- ponto de caça (depois da linha)
 	espAreaMin = 1, espAreaMax = 99, espDestacarProximo = true,
 	qolAutoArco = false, qolNotificar = true, qolAutoSalvar = true,
-	treinoAuto = false, treinoModo = "Teleporte", treinoVoltarApos = 5, treinoRaio = 5, treinoUpgrade = false, treinoUpgIntervalo = 4,
+	treinoDedo = true, dedoAtraso = 0.3, treinoAuto = false, treinoModo = "Teleporte", treinoVoltarApos = 5, treinoRaio = 5, treinoUpgrade = false, treinoUpgIntervalo = 4,
 	treinoOffset = { x = 0, y = -0.08, z = -7.756 },
 	tema = "Ametista", ultimaAba = "Início", uiEscala = 0, uiAlpha = 0.06, uiRgb = false, uiMini = false, panelW = 520, panelH = 330, posX = -1, posY = -1,
 	perf = false, fpsLimit = 0, rangeManual = 0, limiteZManual = 0, timeout = 8,
@@ -176,7 +178,8 @@ local treino = { plot = nil, alvo = nil, custo = nil, nivel = nil, estado = "par
 local trein = { hits = 0, windups = 0, ganhos = {}, period = nil, bowId = nil, shotId = nil, sessionId = nil }
 local cap = { tiros = 0, acertos = 0, sessao = 0, historico = {}, ultimaAcao = "-", ocupado = false,
 	bloq = {}, aiming = false, ultimoUid = nil, ultimoTiro = 0, falhas = 0, avisoAim = 0,
-	estado = "parado", pausaAte = 0, avisoCaca = 0, proximo = nil, tProx = 0 }
+	estado = "parado", pausaAte = 0, avisoCaca = 0, proximo = nil, tProx = 0,
+	placarMut = {}, placarSize = {}, placarRar = {} }
 local gatilhoAnim -- definido mais adiante (pular animação de captura)
 local barreira = { z = nil, obj = nil, invalido = false, ultimaBusca = 0, fonte = nil, avisou = false, rej = {} }
 local function limiteCalculado(range)
@@ -245,6 +248,7 @@ local function aoNotice(t)
 	local k = t.kind
 	local meu = (t.userId == lp.UserId)
 	if meu and tonumber(t.plotIndex) then trein.plotIndex = tonumber(t.plotIndex) end
+	if meu and (k == "TrainingWindup" or k == "TrainingHit") then trein.ultimoHit = os.clock() end
 	if k == "TrainingWindup" and meu then
 		trein.windups = trein.windups + 1
 		trein.period, trein.bowId, trein.shotId, trein.sessionId = t.period, t.bowId, t.shotId, t.sessionId
@@ -503,6 +507,66 @@ end
 local function especieOk(conjunto, petId)
 	return next(conjunto) == nil or conjunto[petId] == true
 end
+local function qtdEspecie(petId)
+	local n = 0
+	if type(S.inventory) == "table" then
+		for _, pet in pairs(S.inventory) do
+			if type(pet) == "table" and pet.petId == petId then n = n + 1 end
+		end
+	end
+	return n
+end
+local function descoberto(petId)
+	local d = S.discovered
+	return type(d) == "table" and d[petId] == true
+end
+local function bonusOrdem(petId)
+	local lista = CFG.capOrdemEspecie
+	if type(lista) ~= "table" or #lista == 0 then return 0 end
+	for i, nome in ipairs(lista) do
+		if nome == petId then return (#lista - i + 1) * 1e8 end
+	end
+	return 0
+end
+local function pulaAlvo(info)
+	if CFG.capSoFaltantes and descoberto(info.petId) then return "index" end
+	local maxE = math.floor(tonumber(CFG.capMaxPorEspecie) or 0)
+	if maxE > 0 and qtdEspecie(info.petId) >= maxE then return "dup" end
+	return nil
+end
+local function textoOrdemEspecie()
+	local lista = CFG.capOrdemEspecie
+	if type(lista) ~= "table" or #lista == 0 then
+		return "Ordem de espécie: nenhuma. Vale a prioridade geral."
+	end
+	local partes = {}
+	for i, nome in ipairs(lista) do partes[#partes + 1] = i .. ". " .. tostring(nome) end
+	return "Ordem de espécie (o de cima atira primeiro):\n" .. table.concat(partes, "\n")
+end
+local function textoProximaArea()
+	local na = S.nextArea
+	if type(na) ~= "table" then return "Próxima área: aguardando o jogo informar." end
+	local th = tonumber(na.threshold) or 0
+	local falta = math.max(0, th - rangeAtual())
+	local arco = trein.bowId and ("\nArco no treino agora: " .. tostring(trein.bowId)) or ""
+	return string.format("Próxima área: %s\nFaltam %s de range (meta %s)%s",
+		tostring(na.name or na.index or "?"), abreviar(falta), abreviar(th), arco)
+end
+local function topoPlacar(map, rotulo)
+	local arr = {}
+	for k, n in pairs(map or {}) do arr[#arr + 1] = { tostring(k), n } end
+	table.sort(arr, function(a, b) return a[2] > b[2] end)
+	if #arr == 0 then return rotulo .. ": -" end
+	local partes = {}
+	for i = 1, math.min(3, #arr) do partes[#partes + 1] = arr[i][1] .. " " .. arr[i][2] end
+	return rotulo .. ": " .. table.concat(partes, " · ")
+end
+local function textoPlacar()
+	local total = 0
+	for _, n in pairs(cap.placarMut or {}) do total = total + n end
+	return string.format("Placar da sessão (%d)\n%s\n%s\n%s", total,
+		topoPlacar(cap.placarRar, "Raridade"), topoPlacar(cap.placarMut, "Mutação"), topoPlacar(cap.placarSize, "Tamanho"))
+end
 local function buscaOk(texto, busca)
 	if busca == nil or busca == "" then return true end
 	return string.find(string.lower(texto), string.lower(busca), 1, true) ~= nil
@@ -721,6 +785,16 @@ local function dispararBazooka(info)
 	table.insert(cap.historico, 1, { t = os.date("%H:%M:%S"), petId = (novo and novo.petId) or info.petId,
 		rarity = info.rarity, mut = novo and novo.mutation or "?", size = novo and novo.size or "?" })
 	if #cap.historico > 10 then table.remove(cap.historico) end
+	local function soma(map, chave)
+		chave = tostring(chave or "?")
+		map[chave] = (map[chave] or 0) + 1
+	end
+	cap.placarRar = cap.placarRar or {}
+	cap.placarMut = cap.placarMut or {}
+	cap.placarSize = cap.placarSize or {}
+	soma(cap.placarRar, info.rarity)
+	soma(cap.placarMut, novo and novo.mutation)
+	soma(cap.placarSize, novo and novo.size)
 	return true, novo
 end
 local function escolherAlvoBase(semEspecie)
@@ -731,7 +805,7 @@ local function escolherAlvoBase(semEspecie)
 		if info.acess and info.area >= CFG.capAreaMin and info.area <= CFG.capAreaMax
 			and CFG.raridadesCap[info.rarity] ~= false
 			and (not info.semRange or next(CFG.capEspecies) ~= nil) and (semEspecie or especieOk(CFG.capEspecies, info.petId)) and not (cap.bloq[info.m] and cap.bloq[info.m] > agora)
-			and not (CFG.capEvitarSaida and vaiSair(info, CFG.capMargemPredicao)) then
+			and not (CFG.capEvitarSaida and vaiSair(info, CFG.capMargemPredicao)) and not pulaAlvo(info) then
 			local idx = RAR_IDX[info.rarity] or 0
 			local score
 			if pri == "Mais perto" then
@@ -741,6 +815,7 @@ local function escolherAlvoBase(semEspecie)
 			else
 				score = idx * 1e6 - info.dist
 			end
+			score = score + bonusOrdem(info.petId)
 			if (not melhor) or score > mScore then melhor, mScore = info, score end
 		end
 	end
@@ -911,9 +986,9 @@ local function executarFluxo(alvo)
 	cap.ultimaAcao = "falhou: " .. tostring(extra)
 	registrarNotificacao("Capture recusado (" .. alvo.petId .. "): " .. tostring(extra), "erro")
 	if cap.falhas >= 8 then
-		CFG.capLigado = false
-		pcall(UI.retema) -- atualiza interruptores e a bolinha CAP
-		registrarNotificacao("8 falhas seguidas: Auto-Capture desligado. Veja o diagnóstico na aba Captura.", "erro")
+		cap.falhas = 0
+		cap.pausaAte = os.clock() + 25
+		registrarNotificacao("8 falhas seguidas: pausa de 25 s e tenta de novo. O Auto-Capture continua ligado.", "erro")
 	end
 	return "falha"
 end
@@ -938,7 +1013,15 @@ local function iniciarAutoCapture()
 				local cd = cooldownRestante()
 				if cd > 0 then
 					cap.livreDesde = nil
-					cap.estado = string.format("cooldown %.0fs", cd)
+					local margem = math.max(8, (tonumber(CFG.cacaTimeout) or 20) * 0.45)
+					if CFG.cicloHibrido and CFG.treinoAuto and cd <= margem then
+						cap.estado = string.format("voltando à caça · CD %.0fs", cd)
+						cap.ocupado = true
+						pcall(irAteCaca, false)
+						cap.ocupado = false
+					else
+						cap.estado = string.format("cooldown %.0fs%s", cd, (CFG.cicloHibrido and CFG.treinoAuto) and " · treinando" or "")
+					end
 					return
 				end
 				if not cap.livreDesde then cap.livreDesde = agora end
@@ -1336,7 +1419,7 @@ local function iniciarLeituraRange()
 	end)
 end
 local function textoDiagCaptura()
-	local c = { total = 0, esp = 0, area = 0, rar = 0, range = 0, bloq = 0, saida = 0, ok = 0 }
+	local c = { total = 0, esp = 0, area = 0, rar = 0, range = 0, bloq = 0, saida = 0, ok = 0, index = 0, dup = 0 }
 	local agora = os.clock()
 	local filtraEsp = next(CFG.capEspecies) ~= nil
 	local nEsp = 0
@@ -1349,6 +1432,8 @@ local function textoDiagCaptura()
 		if (not ignoraEsp) and not especieOk(CFG.capEspecies, info.petId) then c.esp = c.esp + 1
 		elseif info.area < CFG.capAreaMin or info.area > CFG.capAreaMax then c.area = c.area + 1
 		elseif CFG.raridadesCap[info.rarity] == false then c.rar = c.rar + 1
+		elseif CFG.capSoFaltantes and descoberto(info.petId) then c.index = c.index + 1
+		elseif math.floor(tonumber(CFG.capMaxPorEspecie) or 0) > 0 and qtdEspecie(info.petId) >= math.floor(CFG.capMaxPorEspecie) then c.dup = c.dup + 1
 		elseif not info.acess or (info.semRange and next(CFG.capEspecies) == nil) then c.range = c.range + 1
 		elseif cap.bloq[info.m] and cap.bloq[info.m] > agora then c.bloq = c.bloq + 1
 		elseif CFG.capEvitarSaida and vaiSair(info, CFG.capMargemPredicao) then c.saida = c.saida + 1
@@ -1361,6 +1446,7 @@ local function textoDiagCaptura()
 	l[#l + 1] = "Marcador MAX RANGE no mundo: " .. (barreira.z and ("Z " .. math.floor(barreira.z)) or (barreira.invalido and "descartado" or "procurando..."))
 	l[#l + 1] = string.format("Alvos na arena: %d · prontos para atirar: %d", c.total, c.ok)
 	l[#l + 1] = string.format("Fora da espécie: %d · fora das áreas: %d · raridade: %d", c.esp, c.area, c.rar)
+	l[#l + 1] = string.format("Já no índice: %d · acima do máx. por espécie: %d", c.index, c.dup)
 	l[#l + 1] = string.format("Além do range ou da barreira: %d · recusados: %d · saindo da lane: %d", c.range, c.bloq, c.saida)
 	if c.total == 0 then
 		l[#l + 1] = "[!] Nenhum alvo visível agora."
@@ -1372,33 +1458,6 @@ local function textoDiagCaptura()
 		l[#l + 1] = "[!] Todos os alvos estão fora das áreas escolhidas (mundo " .. tostring(S.mundoAtual or "?") .. ")."
 	elseif c.ok == 0 and c.range > 0 then
 		l[#l + 1] = "[!] Os alvos restantes exigem mais range ou estão além da barreira."
-	end
-	return table.concat(l, "\n")
-end
-local function gerarRelatorio()
-	local l = {}
-	l[#l + 1] = "== Bazuca diagnóstico =="
-	l[#l + 1] = string.format("range=%s (%s) mundoAtual=%s barreiraJogo=%s calculada=%s marcadorZ=%s", tostring(S.range), tostring(S.rangeFonte),
-		tostring(S.mundoAtual), tostring(S.rangeLimitZ), tostring(limiteCalculado(rangeAtual())), tostring(barreira.z))
-	l[#l + 1] = "marcadorObj=" .. (barreira.obj and barreira.obj:GetFullName() or "nenhum") .. " invalido=" .. tostring(barreira.invalido)
-	local ids = {}
-	for id, v in pairs(S.bowsOwned or {}) do if v then ids[#ids + 1] = tostring(id) end end
-	table.sort(ids)
-	l[#l + 1] = "arcos: " .. table.concat(ids, ", ") .. " | fixo=" .. tostring(CFG.arcoPreferido) .. " | melhor=" .. tostring(melhorArco())
-	l[#l + 1] = "areas: min=" .. tostring(CFG.capAreaMin) .. " max=" .. tostring(CFG.capAreaMax) .. " especies=" .. (function() local n = 0 for _ in pairs(CFG.capEspecies) do n = n + 1 end return n end)()
-	local arr = {}
-	for _, inf in ipairs(alvosInfo or {}) do arr[#arr + 1] = inf end
-	table.sort(arr, function(a, b) return a.dist < b.dist end)
-	for i = 1, math.min(8, #arr) do
-		local inf = arr[i]
-		l[#l + 1] = string.format("[%d] %s petId=%s raridade=%s mundo=%s area=%s minRange=%s z=%.1f posZ=%.1f acess=%s dist=%.0f",
-			i, inf.m.Name, inf.petId, inf.rarity, tostring(inf.mundo), tostring(inf.area), tostring(inf.minRange), inf.z, inf.pos.Z, tostring(inf.acess), inf.dist)
-		local at, n = {}, 0
-		for k, v in pairs(inf.m:GetAttributes()) do
-			n = n + 1
-			if n <= 24 and #tostring(v) < 40 then at[#at + 1] = k .. "=" .. tostring(v) end
-		end
-		l[#l + 1] = "     attrs: " .. table.concat(at, ", ")
 	end
 	return table.concat(l, "\n")
 end
@@ -1422,10 +1481,12 @@ end
 local function textoResumo()
 	local function oo(v) return v and "ON" or "OFF" end
 	local rg, lz = rangeAtual(), limiteZ()
-	return string.format("ESP %s · Captura %s · Treino %s\nRange %s · Barreira Z %s%s\nMeu plot: %s",
+	return string.format("ESP %s · Captura %s · Treino %s\nRange %s · Barreira Z %s%s\nMeu plot: %s\nCiclo %s · Só índice %s · Máx/espécie %s",
 		oo(CFG.espLigado), oo(CFG.capLigado), oo(CFG.treinoAuto), rg > 0 and abreviar(rg) or "?",
 		lz and tostring(math.floor(lz)) or "?", lz and (S.rangeLimitZ and " (jogo)" or " (calculada)") or "",
-		treino.plot and treino.plot.Name or "?")
+		treino.plot and treino.plot.Name or "?",
+		oo(CFG.cicloHibrido), oo(CFG.capSoFaltantes),
+		(tonumber(CFG.capMaxPorEspecie) or 0) > 0 and tostring(math.floor(CFG.capMaxPorEspecie)) or "sem limite")
 end
 local anim = { snapA = nil, snapB = nil, base = nil, ate = 0, ocultos = 0, ultimaFoto = 0 }
 local function ehNosso(d)
@@ -1521,7 +1582,7 @@ local function enfileirar(embed)
 	wh.fila[#wh.fila + 1] = { username = "Bazuca", embeds = { embed } }
 end
 local function rodape()
-	return { text = "Bazuca v2.6 · " .. tostring(lp.DisplayName or lp.Name) }
+	return { text = "Bazuca v2.9 · " .. tostring(lp.DisplayName or lp.Name) }
 end
 local function montarRelatorio(titulo, cor)
 	local coins, rg = tonumber(S.coins) or 0, rangeAtual()
@@ -1536,6 +1597,7 @@ local function montarRelatorio(titulo, cor)
 	if (ev.upgrades or 0) > 0 then frases[#frases + 1] = ev.upgrades .. " upgrade(s) do treino" end
 	if (ev.idas or 0) > 0 then frases[#frases + 1] = ev.idas .. " ida(s) ao treino" end
 	if (ev.arcos or 0) > 0 then frases[#frases + 1] = "equipou arco " .. ev.arcos .. "x" end
+	if (ev.dedos or 0) > 0 then frases[#frases + 1] = ev.dedos .. " clique(s) no dedo do treino" end
 	if (ev.erros or 0) > 0 then frases[#frases + 1] = ev.erros .. " erro(s)" end
 	local resumo = #frases > 0 and ("Neste período: " .. table.concat(frases, ", ") .. ".") or "Neste período: nada foi executado (tudo parado)."
 	if wh.ultimaCaptura then resumo = resumo .. "\nÚltima captura: " .. wh.ultimaCaptura end
@@ -1636,6 +1698,204 @@ local function iniciarWebhook()
 		end
 	end)
 end
+local dedo = { semeado = nil, visto = {}, gasto = {}, ultimo = nil, total = 0, ultimoQuando = 0 }
+local PALAVRAS_DEDO = { "boost", "finger", "hand", "pointer", "tapbtn", "tapbutton", "speedup", "speed_up" }
+local EMOJIS_DEDO = { "👆", "☝", "☝️", "👇", "👉", "👈", "🫵", "✋" }
+local NOMES_IGNORAR = { "shop", "index", "reward", "animal", "leave", "menu", "lucky", "invite", "detail", "backpack", "setting", "topbar", "roblox" }
+local function candidatoClicavel(d)
+	if d:IsA("GuiButton") then return true end
+	return d:IsA("GuiObject") and d.Active == true
+end
+local function visivelDeVerdade(d)
+	if not d:IsA("GuiObject") or not d.Visible or d.AbsoluteSize.X <= 0 then return false end
+	if ehNosso(d) then return false end
+	local p = d.Parent
+	while p and p:IsA("GuiObject") do
+		if not p.Visible then return false end
+		p = p.Parent
+	end
+	local sg = d:FindFirstAncestorWhichIsA("ScreenGui")
+	return sg ~= nil and sg.Enabled
+end
+local function formatoDedo(d)
+	local s = d.AbsoluteSize
+	if s.X < 36 or s.Y < 36 or s.X > 280 or s.Y > 280 then return false end
+	local r = s.X / math.max(1, s.Y)
+	return r > 0.72 and r < 1.4
+end
+local function nomeBloqueado(d)
+	local n = d
+	for _ = 1, 4 do
+		if not (n and n:IsA("Instance")) then break end
+		local nome = string.lower(tostring(n.Name))
+		for _, p in ipairs(NOMES_IGNORAR) do
+			if string.find(nome, p, 1, true) then return true end
+		end
+		n = n.Parent
+	end
+	return false
+end
+local function bonusDedo(d)
+	local score = 0
+	local n = d
+	for _ = 1, 3 do
+		if n and n:IsA("GuiObject") then
+			local nome = string.lower(n.Name)
+			for _, p in ipairs(PALAVRAS_DEDO) do if string.find(nome, p, 1, true) then score = score + 3; break end end
+			n = n.Parent
+		end
+	end
+	local textos = {}
+	if d:IsA("TextButton") or d:IsA("TextLabel") then textos[#textos + 1] = d.Text end
+	for _, x in ipairs(d:GetDescendants()) do
+		if x:IsA("TextLabel") or x:IsA("TextButton") then textos[#textos + 1] = x.Text end
+	end
+	for _, t in ipairs(textos) do
+		for _, e in ipairs(EMOJIS_DEDO) do if string.find(t or "", e, 1, true) then score = score + 4 end end
+	end
+	return score
+end
+local function noMiolo(d)
+	local cam = Workspace.CurrentCamera
+	local tela = cam and cam.ViewportSize
+	if not tela or tela.X < 50 then return false end
+	local c = d.AbsolutePosition + d.AbsoluteSize / 2
+	return c.X > tela.X * 0.18 and c.X < tela.X * 0.82 and c.Y > tela.Y * 0.16 and c.Y < tela.Y * 0.84
+end
+local function clicarGui(d)
+	local feito = false
+	if d:IsA("GuiButton") then
+		if type(firesignal) == "function" then
+			feito = pcall(function() firesignal(d.MouseButton1Click) end) or feito
+			pcall(function() firesignal(d.Activated) end)
+		elseif type(getconnections) == "function" then
+			for _, c in ipairs(getconnections(d.MouseButton1Click)) do
+				pcall(function() c:Fire() end)
+				feito = true
+			end
+		end
+	end
+	return feito
+end
+local function clicarPorToque(d) -- plano B: toque/clique real na posição do botão
+	local ok, vim = pcall(function() return game:GetService("VirtualInputManager") end)
+	if not ok or not vim then return false end
+	local pos, tam = d.AbsolutePosition, d.AbsoluteSize
+	local inset = 0
+	local sg = d:FindFirstAncestorWhichIsA("ScreenGui")
+	if sg and not sg.IgnoreGuiInset then
+		local okI, gi = pcall(function() return game:GetService("GuiService"):GetGuiInset() end)
+		if okI and gi then inset = gi.Y end
+	end
+	local x, y = pos.X + tam.X / 2, pos.Y + tam.Y / 2 + inset
+	return pcall(function()
+		vim:SendMouseButtonEvent(x, y, 0, true, game, 1)
+		task.wait(0.05)
+		vim:SendMouseButtonEvent(x, y, 0, false, game, 1)
+	end)
+end
+local function iniciarDedo()
+	task.spawn(function()
+		while vivo do
+			task.wait(0.25)
+			pcall(function()
+				if not CFG.treinoDedo then dedo.semeado = nil; return end
+				local agora = os.clock()
+				local treinando = trein.ultimoHit and agora - trein.ultimoHit < 6
+				local atuais = {}
+				for _, d in ipairs(playerGui:GetDescendants()) do
+					if candidatoClicavel(d) and visivelDeVerdade(d) and formatoDedo(d) then atuais[d] = true end
+				end
+				for d in pairs(dedo.gasto) do
+					if not atuais[d] then dedo.gasto[d] = nil end
+				end
+				if not dedo.semeado then
+					dedo.semeado = true
+					dedo.visto = atuais
+					return
+				end
+				if not treinando or dedo.agindo then
+					if not treinando then dedo.visto = atuais end
+					return
+				end
+				if (agora - dedo.ultimoQuando) < 1.2 then return end
+				local melhor, ms = nil, 0
+				for d in pairs(atuais) do
+					if not dedo.gasto[d] and not nomeBloqueado(d) then
+						local novo = not dedo.visto[d]
+						local bonus = bonusDedo(d)
+						local miolo = noMiolo(d)
+						if novo or bonus >= 4 or miolo then
+							local sc = (novo and 5 or 0) + bonus + (miolo and 2 or 0)
+							if sc > ms then melhor, ms = d, sc end
+						end
+					end
+				end
+				dedo.visto = atuais
+				if not melhor then return end
+				local pos, tam = melhor.AbsolutePosition, melhor.AbsoluteSize
+				for d in pairs(atuais) do
+					local c = d.AbsolutePosition + d.AbsoluteSize / 2
+					if c.X >= pos.X and c.X <= pos.X + tam.X and c.Y >= pos.Y and c.Y <= pos.Y + tam.Y then
+						dedo.gasto[d] = true
+					end
+				end
+				dedo.gasto[melhor] = true
+				dedo.agindo = true
+				task.wait(math.max(0, CFG.dedoAtraso or 0))
+				if melhor.Parent and visivelDeVerdade(melhor) then
+					local f = clicarGui(melhor)
+					task.wait(0.35)
+					if melhor.Parent and visivelDeVerdade(melhor) then clicarPorToque(melhor) end
+					dedo.total = dedo.total + 1
+					dedo.ultimoQuando = os.clock()
+					dedo.ultimo = melhor:GetFullName()
+					evento("dedos")
+					registrarNotificacao("Boost do treino: dedo clicado (" .. melhor.Name .. ")" .. (f and "" or " por toque"), "ok")
+				end
+				dedo.agindo = false
+			end)
+		end
+	end)
+end
+local function gerarRelatorio()
+	local l = {}
+	l[#l + 1] = "== Bazuca diagnóstico =="
+	l[#l + 1] = string.format("range=%s (%s) mundoAtual=%s barreiraJogo=%s calculada=%s marcadorZ=%s", tostring(S.range), tostring(S.rangeFonte),
+		tostring(S.mundoAtual), tostring(S.rangeLimitZ), tostring(limiteCalculado(rangeAtual())), tostring(barreira.z))
+	l[#l + 1] = "marcadorObj=" .. (barreira.obj and barreira.obj:GetFullName() or "nenhum") .. " invalido=" .. tostring(barreira.invalido)
+	local ids = {}
+	for id, v in pairs(S.bowsOwned or {}) do if v then ids[#ids + 1] = tostring(id) end end
+	table.sort(ids)
+	l[#l + 1] = "arcos: " .. table.concat(ids, ", ") .. " | fixo=" .. tostring(CFG.arcoPreferido) .. " | melhor=" .. tostring(melhorArco())
+	l[#l + 1] = "areas: min=" .. tostring(CFG.capAreaMin) .. " max=" .. tostring(CFG.capAreaMax) .. " especies=" .. (function() local n = 0 for _ in pairs(CFG.capEspecies) do n = n + 1 end return n end)()
+	l[#l + 1] = "dedo: cliques=" .. tostring(dedo and dedo.total) .. " ultimo=" .. tostring(dedo and dedo.ultimo)
+	do
+		local n = 0
+		for _, d in ipairs(playerGui:GetDescendants()) do
+			if d:IsA("GuiObject") and d.Visible and candidatoClicavel(d) and not ehNosso(d) and d.AbsoluteSize.X > 0 and n < 25 then
+				n = n + 1
+				local tx = d:IsA("TextButton") and d.Text or ""
+				l[#l + 1] = string.format("  clicavel: %s (%s) %dx%d %s", d:GetFullName(), d.ClassName, d.AbsoluteSize.X, d.AbsoluteSize.Y, string.sub(tx, 1, 20))
+			end
+		end
+	end
+	local arr = {}
+	for _, inf in ipairs(alvosInfo or {}) do arr[#arr + 1] = inf end
+	table.sort(arr, function(a, b) return a.dist < b.dist end)
+	for i = 1, math.min(8, #arr) do
+		local inf = arr[i]
+		l[#l + 1] = string.format("[%d] %s petId=%s raridade=%s mundo=%s area=%s minRange=%s z=%.1f posZ=%.1f acess=%s dist=%.0f",
+			i, inf.m.Name, inf.petId, inf.rarity, tostring(inf.mundo), tostring(inf.area), tostring(inf.minRange), inf.z, inf.pos.Z, tostring(inf.acess), inf.dist)
+		local at, n = {}, 0
+		for k, v in pairs(inf.m:GetAttributes()) do
+			n = n + 1
+			if n <= 24 and #tostring(v) < 40 then at[#at + 1] = k .. "=" .. tostring(v) end
+		end
+		l[#l + 1] = "     attrs: " .. table.concat(at, ", ")
+	end
+	return table.concat(l, "\n")
+end
 local function iniciarTreino()
 	task.spawn(function()
 		local ultimoChar
@@ -1651,7 +1911,23 @@ local function iniciarTreino()
 					ultimoChar = char
 					forcar = true
 				end
-				if CFG.treinoAuto and root and not CFG.capLigado and not treino.ocupado then
+				if CFG.treinoPararNaArea and CFG.treinoAuto then
+					local th = type(S.nextArea) == "table" and tonumber(S.nextArea.threshold)
+					if th and rangeAtual() >= th then
+						CFG.treinoAuto = false
+						pcall(UI.retema)
+						if not treino.parouArea then
+							treino.parouArea = true
+							registrarNotificacao("Range da próxima área atingido (" .. tostring(S.nextArea.name or "") .. "). Treino automático desligado.", "ok")
+						end
+					end
+				elseif not CFG.treinoPararNaArea then
+					treino.parouArea = false
+				end
+				local cdCap = cooldownRestante()
+				local margemCap = math.max(8, (tonumber(CFG.cacaTimeout) or 20) * 0.45)
+				local hibrido = CFG.cicloHibrido and CFG.capLigado and CFG.treinoAuto and cdCap > margemCap
+				if CFG.treinoAuto and root and not treino.ocupado and ((not CFG.capLigado) or hibrido) then
 					local alvo = pontoTreino()
 					if alvo then
 						treino.alvo = alvo
@@ -1673,6 +1949,9 @@ local function iniciarTreino()
 							treino.estado = "no treino"
 						end
 					end
+				elseif CFG.treinoAuto and CFG.capLigado and CFG.cicloHibrido then
+					treino.foraDesde = nil
+					treino.estado = "pausa: voltando para a caça"
 				elseif not CFG.treinoAuto then
 					treino.foraDesde = nil
 					treino.estado = CFG.capLigado and "Auto-Capture ligado" or "automático desligado"
@@ -1702,20 +1981,20 @@ local function iniciarQoL()
 	end)
 end
 local THEMES = {
-	Ametista = { bg = Color3.fromRGB(27, 23, 40), bgDeep = Color3.fromRGB(18, 14, 28), side = Color3.fromRGB(22, 18, 34),
-		card = Color3.fromRGB(38, 31, 58), stroke = Color3.fromRGB(168, 85, 247), acc = Color3.fromRGB(217, 70, 239),
-		txt = Color3.fromRGB(245, 243, 255), mut = Color3.fromRGB(178, 168, 206), ok = Color3.fromRGB(52, 211, 153),
-		aviso = Color3.fromRGB(251, 191, 36), erro = Color3.fromRGB(248, 113, 113) },
-	Sangue = { bg = Color3.fromRGB(30, 14, 18), bgDeep = Color3.fromRGB(20, 8, 12), side = Color3.fromRGB(24, 10, 14),
-		card = Color3.fromRGB(46, 20, 26), stroke = Color3.fromRGB(220, 38, 38), acc = Color3.fromRGB(248, 113, 113),
+	Ametista = { bg = Color3.fromRGB(14, 12, 24), bgDeep = Color3.fromRGB(9, 8, 16), side = Color3.fromRGB(20, 16, 34),
+		card = Color3.fromRGB(32, 26, 52), stroke = Color3.fromRGB(167, 139, 250), acc = Color3.fromRGB(196, 181, 253),
+		txt = Color3.fromRGB(245, 243, 255), mut = Color3.fromRGB(167, 159, 189), ok = Color3.fromRGB(52, 211, 153),
+		aviso = Color3.fromRGB(251, 191, 36), erro = Color3.fromRGB(251, 113, 133) },
+	Sangue = { bg = Color3.fromRGB(22, 10, 14), bgDeep = Color3.fromRGB(12, 6, 8), side = Color3.fromRGB(32, 14, 18),
+		card = Color3.fromRGB(48, 22, 28), stroke = Color3.fromRGB(248, 113, 113), acc = Color3.fromRGB(254, 165, 165),
 		txt = Color3.fromRGB(255, 241, 242), mut = Color3.fromRGB(214, 168, 174), ok = Color3.fromRGB(52, 211, 153),
 		aviso = Color3.fromRGB(251, 191, 36), erro = Color3.fromRGB(239, 68, 68) },
-	Cyber = { bg = Color3.fromRGB(13, 24, 38), bgDeep = Color3.fromRGB(8, 16, 28), side = Color3.fromRGB(10, 20, 34),
-		card = Color3.fromRGB(20, 38, 60), stroke = Color3.fromRGB(34, 211, 238), acc = Color3.fromRGB(56, 189, 248),
+	Cyber = { bg = Color3.fromRGB(8, 16, 28), bgDeep = Color3.fromRGB(5, 10, 18), side = Color3.fromRGB(12, 24, 40),
+		card = Color3.fromRGB(16, 36, 58), stroke = Color3.fromRGB(34, 211, 238), acc = Color3.fromRGB(125, 211, 252),
 		txt = Color3.fromRGB(236, 254, 255), mut = Color3.fromRGB(153, 198, 214), ok = Color3.fromRGB(52, 211, 153),
 		aviso = Color3.fromRGB(251, 191, 36), erro = Color3.fromRGB(248, 113, 113) },
-	Ouro = { bg = Color3.fromRGB(28, 24, 16), bgDeep = Color3.fromRGB(18, 15, 10), side = Color3.fromRGB(22, 19, 13),
-		card = Color3.fromRGB(44, 37, 24), stroke = Color3.fromRGB(234, 179, 8), acc = Color3.fromRGB(250, 204, 21),
+	Ouro = { bg = Color3.fromRGB(20, 16, 10), bgDeep = Color3.fromRGB(12, 10, 6), side = Color3.fromRGB(32, 26, 14),
+		card = Color3.fromRGB(48, 38, 22), stroke = Color3.fromRGB(250, 204, 21), acc = Color3.fromRGB(253, 224, 71),
 		txt = Color3.fromRGB(254, 252, 232), mut = Color3.fromRGB(209, 193, 150), ok = Color3.fromRGB(52, 211, 153),
 		aviso = Color3.fromRGB(251, 146, 60), erro = Color3.fromRGB(248, 113, 113) },
 }
@@ -1756,8 +2035,8 @@ local function construirUI()
 	local main = criar("Frame", { Name = "Painel", Size = UDim2.fromOffset(CFG.panelW, CFG.panelH), BackgroundTransparency = CFG.uiAlpha,
 		BorderSizePixel = 0, Active = true, ClipsDescendants = true, ZIndex = 10 }, gui)
 	painelRef = main
-	canto(main, 14)
-	local mainStroke = criar("UIStroke", { Thickness = 1.8 }, main)
+	canto(main, 18)
+	local mainStroke = criar("UIStroke", { Thickness = 1.15, Transparency = 0.15 }, main)
 	local escala = criar("UIScale", { Scale = 1 }, main)
 	local grad = criar("UIGradient", { Rotation = 135 }, main)
 	local layout = function() end -- layout responsivo: definido no fim (depende das abas)
@@ -1812,13 +2091,16 @@ local function construirUI()
 		layout()
 		posicionar("manter")
 	end)
-	local header = criar("Frame", { Size = UDim2.new(1, 0, 0, 40), BackgroundTransparency = 0.2, BorderSizePixel = 0, ZIndex = 13, Active = true }, main)
-	local logo = criar("TextLabel", { Size = UDim2.fromOffset(26, 26), Position = UDim2.new(0, 10, 0.5, -13), Text = "BZ",
-		Font = F_BLACK, TextSize = 11, ZIndex = 14 }, header)
-	canto(logo, 13)
-	local logoStroke = criar("UIStroke", { Thickness = 1.5 }, logo)
-	local titulo = criar("TextLabel", { Size = UDim2.new(1, -378, 1, 0), Position = UDim2.fromOffset(44, 0), BackgroundTransparency = 1,
-		Font = F_BLACK, Text = "BAZUCA PARA ANIMAIS", TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left,
+	local header = criar("Frame", { Size = UDim2.new(1, 0, 0, 50), BackgroundTransparency = 0.05, BorderSizePixel = 0, ZIndex = 13, Active = true }, main)
+	local logo = criar("TextLabel", { Size = UDim2.fromOffset(32, 32), Position = UDim2.new(0, 10, 0.5, -16), Text = "BZ",
+		Font = F_BLACK, TextSize = 12, ZIndex = 14 }, header)
+	canto(logo, 10)
+	local logoStroke = criar("UIStroke", { Thickness = 0, Transparency = 1 }, logo)
+	local titulo = criar("TextLabel", { Size = UDim2.new(1, -200, 0, 22), Position = UDim2.fromOffset(50, 6), BackgroundTransparency = 1,
+		Font = F_BLACK, Text = "Bazuca", TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left,
+		TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 14 }, header)
+	local subtitulo = criar("TextLabel", { Size = UDim2.new(1, -200, 0, 14), Position = UDim2.fromOffset(50, 28), BackgroundTransparency = 1,
+		Font = F_SEMI, Text = "para animais  ·  v2.9", TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left,
 		TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 14 }, header)
 	local abrirMenuPrincipal, abrirBusca -- definidos depois dos menus
 	local acoesHeader = criar("Frame", { Size = UDim2.new(0, 0, 0, 26), AutomaticSize = Enum.AutomaticSize.X, AnchorPoint = Vector2.new(1, 0.5),
@@ -1845,16 +2127,16 @@ local function construirUI()
 	btnHeader("MENU", 2, 50, function() if abrirMenuPrincipal then abrirMenuPrincipal() end end)
 	btnHeader("-", 3, 30, function() main.Visible = false end)
 	btnHeader("X", 4, 30, function() if fecharScript then fecharScript() end end)
-	local telemetria = criar("TextLabel", { Size = UDim2.new(1, -20, 0, 20), Position = UDim2.fromOffset(10, 43), BackgroundTransparency = 0.35,
+	local telemetria = criar("TextLabel", { Size = UDim2.new(1, -20, 0, 22), Position = UDim2.fromOffset(10, 54), BackgroundTransparency = 0.2,
 		Font = F_SEMI, TextSize = 10, Text = "FPS -- | Ping --ms | pronto", ZIndex = 13, BorderSizePixel = 0, Active = true,
 		TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd }, main)
 	canto(telemetria, 6)
-	local sidebar = criar("ScrollingFrame", { Size = UDim2.new(0, 104, 1, -72), Position = UDim2.fromOffset(10, 66), BackgroundTransparency = 0.25,
+	local sidebar = criar("ScrollingFrame", { Size = UDim2.new(0, 112, 1, -90), Position = UDim2.fromOffset(10, 82), BackgroundTransparency = 0.08,
 		ScrollBarThickness = 2, ZIndex = 13, BorderSizePixel = 0, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y }, main)
 	canto(sidebar, 10)
 	criar("UIListLayout", { Padding = UDim.new(0, 5) }, sidebar)
 	criar("UIPadding", { PaddingTop = UDim.new(0, 6), PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6) }, sidebar)
-	local area = criar("Frame", { Size = UDim2.new(1, -128, 1, -72), Position = UDim2.fromOffset(120, 66), BackgroundTransparency = 1, ZIndex = 13 }, main)
+	local area = criar("Frame", { Size = UDim2.new(1, -136, 1, -90), Position = UDim2.fromOffset(128, 82), BackgroundTransparency = 1, ZIndex = 13 }, main)
 	local arrasto
 	local function iniciarArrasto(i)
 		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
@@ -1914,8 +2196,9 @@ local function construirUI()
 		if not CFG.uiRgb then mainStroke.Color = TEMA.stroke end
 		grad.Color = ColorSequence.new(TEMA.bg, TEMA.bgDeep)
 		header.BackgroundColor3 = TEMA.bgDeep
-		logo.BackgroundColor3 = TEMA.bg; logo.TextColor3 = TEMA.acc; logoStroke.Color = TEMA.stroke
+		logo.BackgroundColor3 = TEMA.acc; logo.TextColor3 = TEMA.bgDeep; logoStroke.Color = TEMA.acc
 		titulo.TextColor3 = TEMA.txt
+		subtitulo.TextColor3 = TEMA.mut
 		telemetria.BackgroundColor3 = TEMA.side; telemetria.TextColor3 = TEMA.mut
 		sidebar.BackgroundColor3 = TEMA.side; sidebar.ScrollBarImageColor3 = TEMA.stroke
 		alca.TextColor3 = TEMA.acc
@@ -1934,12 +2217,13 @@ local function construirUI()
 		for n, b in pairs(botoesAba) do
 			b.BackgroundColor3 = (n == nome) and TEMA.acc or TEMA.card
 			b.TextColor3 = (n == nome) and TEMA.bgDeep or TEMA.txt
+			b.BackgroundTransparency = (n == nome) and 0 or 0.35
 		end
 	end
 	local function criarAba(nome, icone)
-		local b = criar("TextButton", { Size = UDim2.new(1, 0, 0, 32), Font = F_BOLD, Text = " " .. icone .. " " .. nome, TextSize = 11,
+		local b = criar("TextButton", { Size = UDim2.new(1, 0, 0, 36), Font = F_BOLD, Text = "  " .. icone .. "  " .. nome, TextSize = 12,
 			TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 14, BorderSizePixel = 0, AutoButtonColor = false }, sidebar)
-		canto(b, 8)
+		canto(b, 10)
 		botoesAba[nome] = b
 		abaTexto[nome] = b.Text
 		iconeDe[nome] = icone
@@ -1954,6 +2238,7 @@ local function construirUI()
 			sc.ScrollBarImageColor3 = TEMA.stroke
 			b.BackgroundColor3 = (abaAtual == nome) and TEMA.acc or TEMA.card
 			b.TextColor3 = (abaAtual == nome) and TEMA.bgDeep or TEMA.txt
+			b.BackgroundTransparency = (abaAtual == nome) and 0 or 0.35
 		end)
 		return pg
 	end
@@ -2225,7 +2510,7 @@ local function construirUI()
 		local b = criar("TextButton", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Font = F_BOLD, TextSize = 11,
 			TextXAlignment = Enum.TextXAlignment.Left, AutoButtonColor = false, ZIndex = 15 }, pai)
 		local function ref()
-			b.Text = (sec.fechada and ">   " or "v   ") .. string.upper(texto)
+			b.Text = (sec.fechada and "▸   " or "▾   ") .. texto
 			for _, f in ipairs(sec.itens) do f.Visible = not sec.fechada end
 		end
 		b.Activated:Connect(function()
@@ -2251,9 +2536,9 @@ local function construirUI()
 	end
 	local function toggle(pg, label, tbl, chave, aoMudar)
 		local pai, tam, pos = slot(pg, 46, false)
-		local card = criar("TextButton", { Size = tam, Position = pos, Text = "", AutoButtonColor = false, BackgroundTransparency = 0.3,
+		local card = criar("TextButton", { Size = tam, Position = pos, Text = "", AutoButtonColor = false, BackgroundTransparency = 0.04,
 			BorderSizePixel = 0, ZIndex = 15 }, pai)
-		canto(card, 9)
+		canto(card, 12)
 		local st = criar("UIStroke", { Thickness = 1.2 }, card)
 		local lbl = criar("TextLabel", { Size = UDim2.new(1, -54, 1, 0), Position = UDim2.fromOffset(9, 0), BackgroundTransparency = 1, Font = F_SEMI,
 			Text = label, TextSize = 11, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 16 }, card)
@@ -2287,9 +2572,9 @@ local function construirUI()
 	end
 	local function acao(pg, label, fn, estilo, confirmar)
 		local pai, tam, pos = slot(pg, 46, false)
-		local card = criar("TextButton", { Size = tam, Position = pos, BackgroundTransparency = 0.28, Font = F_BOLD, Text = label, TextSize = 11,
+		local card = criar("TextButton", { Size = tam, Position = pos, BackgroundTransparency = 0.04, Font = F_BOLD, Text = label, TextSize = 12,
 			TextWrapped = true, ZIndex = 15, BorderSizePixel = 0 }, pai)
-		canto(card, 9)
+		canto(card, 12)
 		local st = criar("UIStroke", { Transparency = 0.35 }, card)
 		ligar(function()
 			local cor = (estilo == "perigo" and TEMA.erro) or TEMA.acc
@@ -2321,9 +2606,9 @@ local function construirUI()
 	end
 	local function ciclo(pg, label, tbl, chave, opcoes, aoMudar)
 		local pai, tam, pos = slot(pg, 46, false)
-		local card = criar("TextButton", { Size = tam, Position = pos, Text = "", AutoButtonColor = false, BackgroundTransparency = 0.3,
+		local card = criar("TextButton", { Size = tam, Position = pos, Text = "", AutoButtonColor = false, BackgroundTransparency = 0.04,
 			BorderSizePixel = 0, ZIndex = 15 }, pai)
-		canto(card, 9)
+		canto(card, 12)
 		local st = criar("UIStroke", { Transparency = 0.5 }, card)
 		local lbl = criar("TextLabel", { Size = UDim2.new(0.5, 0, 1, 0), Position = UDim2.fromOffset(9, 0), BackgroundTransparency = 1, Font = F_SEMI,
 			Text = label, TextSize = 11, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 16 }, card)
@@ -2358,8 +2643,8 @@ local function construirUI()
 	end
 	local function seletorEspecies(pg, label, setTbl, aoMudar)
 		local pai, tam = slot(pg, 46, true)
-		local card = criar("TextButton", { Size = tam, Text = "", AutoButtonColor = false, BackgroundTransparency = 0.3, BorderSizePixel = 0, ZIndex = 15 }, pai)
-		canto(card, 9)
+		local card = criar("TextButton", { Size = tam, Text = "", AutoButtonColor = false, BackgroundTransparency = 0.04, BorderSizePixel = 0, ZIndex = 15 }, pai)
+		canto(card, 12)
 		local st = criar("UIStroke", { Transparency = 0.5 }, card)
 		local lbl = criar("TextLabel", { Size = UDim2.new(0.5, 0, 1, 0), Position = UDim2.fromOffset(9, 0), BackgroundTransparency = 1, Font = F_SEMI,
 			Text = label, TextSize = 11, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 16 }, card)
@@ -2388,8 +2673,8 @@ local function construirUI()
 	end
 	local function campoTexto(pg, label, tbl, chave, dica)
 		local pai, tam = slot(pg, 46, true)
-		local card = criar("Frame", { Size = tam, BackgroundTransparency = 0.3, ZIndex = 15, BorderSizePixel = 0 }, pai)
-		canto(card, 9)
+		local card = criar("Frame", { Size = tam, BackgroundTransparency = 0.04, ZIndex = 15, BorderSizePixel = 0 }, pai)
+		canto(card, 12)
 		local st = criar("UIStroke", { Transparency = 0.5 }, card)
 		local lbl = criar("TextLabel", { Size = UDim2.new(0.3, 0, 1, 0), Position = UDim2.fromOffset(9, 0), BackgroundTransparency = 1, Font = F_SEMI,
 			Text = label, TextSize = 11, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 16 }, card)
@@ -2417,9 +2702,9 @@ local function construirUI()
 	end
 	local function seletorValor(pg, label, getTexto, getItens, aplicar)
 		local pai, tam, pos = slot(pg, 46, false)
-		local card = criar("TextButton", { Size = tam, Position = pos, Text = "", AutoButtonColor = false, BackgroundTransparency = 0.3,
+		local card = criar("TextButton", { Size = tam, Position = pos, Text = "", AutoButtonColor = false, BackgroundTransparency = 0.04,
 			BorderSizePixel = 0, ZIndex = 15 }, pai)
-		canto(card, 9)
+		canto(card, 12)
 		local st = criar("UIStroke", { Transparency = 0.5 }, card)
 		local lbl = criar("TextLabel", { Size = UDim2.new(0.5, 0, 1, 0), Position = UDim2.fromOffset(9, 0), BackgroundTransparency = 1, Font = F_SEMI,
 			Text = label, TextSize = 11, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 16 }, card)
@@ -2441,8 +2726,8 @@ local function construirUI()
 	end
 	local function slider(pg, label, tbl, chave, minV, maxV, passo, fmt, aoMudar)
 		local pai, tam = slot(pg, 56, true)
-		local card = criar("Frame", { Size = tam, BackgroundTransparency = 0.3, ZIndex = 15, BorderSizePixel = 0 }, pai)
-		canto(card, 9)
+		local card = criar("Frame", { Size = tam, BackgroundTransparency = 0.04, ZIndex = 15, BorderSizePixel = 0 }, pai)
+		canto(card, 12)
 		local st = criar("UIStroke", { Transparency = 0.55 }, card)
 		local lbl = criar("TextLabel", { Size = UDim2.new(0.5, -9, 0, 22), Position = UDim2.fromOffset(9, 4), BackgroundTransparency = 1, Font = F_SEMI,
 			Text = label, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 16 }, card)
@@ -2503,10 +2788,10 @@ local function construirUI()
 	local function infoCard(pg, texto)
 		local pai = slot(pg, 0, true)
 		pai.AutomaticSize = Enum.AutomaticSize.Y
-		local l = criar("TextLabel", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 0.3, Text = texto,
+		local l = criar("TextLabel", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 0.04, Text = texto,
 			Font = F_SEMI, TextSize = 11, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
 			ZIndex = 15, BorderSizePixel = 0 }, pai)
-		canto(l, 9)
+		canto(l, 12)
 		criar("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 8), PaddingTop = UDim.new(0, 7), PaddingBottom = UDim.new(0, 7) }, l)
 		local st = criar("UIStroke", { Transparency = 0.5 }, l)
 		ligar(function() l.BackgroundColor3 = TEMA.card; l.TextColor3 = TEMA.txt; st.Color = TEMA.stroke end)
@@ -2514,8 +2799,8 @@ local function construirUI()
 	end
 	local function kpi(pg, titulo)
 		local pai, tam, pos = slot(pg, 54, false, true)
-		local card = criar("Frame", { Size = tam, Position = pos, BackgroundTransparency = 0.3, ZIndex = 15, BorderSizePixel = 0 }, pai)
-		canto(card, 9)
+		local card = criar("Frame", { Size = tam, Position = pos, BackgroundTransparency = 0.04, ZIndex = 15, BorderSizePixel = 0 }, pai)
+		canto(card, 12)
 		local st = criar("UIStroke", { Transparency = 0.5 }, card)
 		local t = criar("TextLabel", { Size = UDim2.new(1, -12, 0, 16), Position = UDim2.fromOffset(8, 6), BackgroundTransparency = 1, Text = titulo,
 			Font = F_SEMI, TextSize = 10, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 16 }, card)
@@ -2569,6 +2854,8 @@ local function construirUI()
 	local pgLog = criarAba("Log", "📜")
 	local cacaInfo
 	local resumoInfo = infoCard(pgInicio, "Resumo: aguardando...")
+	local areaInfo = infoCard(pgInicio, "Próxima área: aguardando...")
+	local placarInfo = infoCard(pgInicio, "Placar: aguardando...")
 	local kCap = kpi(pgInicio, "Capturas (sessão)")
 	local kTaxa = kpi(pgInicio, "Taxa de acerto")
 	local kRange = kpi(pgInicio, "Range / limite Z")
@@ -2633,6 +2920,8 @@ local function construirUI()
 	gradeRaridades(pgEsp, CFG.raridadesEsp)
 	secao(pgCap, "Auto-Capture")
 	toggle(pgCap, "Auto-Capture ON/OFF", CFG, "capLigado", function(on) cap.falhas = 0; cap.pausaAte = 0; if on then registrarNotificacao("Auto-Capture ligado", "info") end end)
+	toggle(pgCap, "Ciclo caça + treino no cooldown", CFG, "cicloHibrido")
+	nota(pgCap, "Com o treino automático ligado: no cooldown longo vai ao dummy. Quando falta pouco tempo, volta sozinho para a linha de caça.")
 	nota(pgCap, "Automático: só alvos dentro do seu range e da barreira MAX RANGE (calculada pelo seu range), evitando os que estão saindo da lane. Fluxo: zona de caça → mira → captura → cooldown → RetryHunt (SHOOT AGAIN).")
 	local capDiag = infoCard(pgCap, "Diagnóstico: aguardando...")
 	secao(pgCap, "Zona de caça", true)
@@ -2648,6 +2937,22 @@ local function construirUI()
 		function() return itensAreas(CFG.capAreaMin) end, function(id) CFG.capAreaMin = id end)
 	seletorEspecies(pgCap, "Espécies a capturar", CFG.capEspecies)
 	toggle(pgCap, "Se não achar, qualquer espécie", CFG, "capFallbackQualquer")
+	toggle(pgCap, "Só o que falta no índice", CFG, "capSoFaltantes")
+	slider(pgCap, "Máx. por espécie (0 = sem limite)", CFG, "capMaxPorEspecie", 0, 20, 1, function(v) return (v or 0) <= 0 and "sem limite" or tostring(math.floor(v)) end)
+	local ordemInfo = infoCard(pgCap, "Ordem de espécie: nenhuma.")
+	acao(pgCap, "Colocar espécie no topo da ordem", function()
+		local itens = itensEspecies({})
+		if #itens == 0 then registrarNotificacao("A lista de espécies ainda está carregando. Tente de novo em instantes.", "info"); return end
+		abrirModal({ titulo = "Prioridade de espécie", modo = "single", filtro = "Filtrar espécie", itens = itens, aoEscolher = function(id)
+			if type(CFG.capOrdemEspecie) ~= "table" then CFG.capOrdemEspecie = {} end
+			for i, nome in ipairs(CFG.capOrdemEspecie) do
+				if nome == id then table.remove(CFG.capOrdemEspecie, i); break end
+			end
+			table.insert(CFG.capOrdemEspecie, 1, id)
+			retema(); mudou()
+		end })
+	end)
+	acao(pgCap, "Limpar ordem de espécie", function() CFG.capOrdemEspecie = {}; retema(); mudou() end)
 	secao(pgCap, "Depois da captura")
 	toggle(pgCap, "Pular animação de captura (experimental)", CFG, "capPularAnim")
 	nota(pgCap, "Esconde as telas grandes (trevos, LUCKY, SIZE) que aparecem após capturar. O RetryHunt continua automático; o servidor só espera o cooldown.")
@@ -2664,20 +2969,27 @@ local function construirUI()
 			registrarNotificacao("Diagnóstico copiado (e salvo em BazukaDiag.txt)", "ok")
 		end)
 	end)
-	acao(pgCap, "Zerar contadores", function() cap.sessao = 0; cap.tiros = 0; cap.acertos = 0; cap.historico = {}; cap.falhas = 0 end)
+	acao(pgCap, "Zerar contadores", function()
+		cap.sessao, cap.tiros, cap.acertos, cap.falhas = 0, 0, 0, 0
+		cap.historico, cap.placarMut, cap.placarSize, cap.placarRar = {}, {}, {}, {}
+	end)
 	secao(pgCap, "Raridades a capturar")
 	gradeRaridades(pgCap, CFG.raridadesCap)
 	secao(pgQol, "Treino (círculo branco da sua base)")
-	toggle(pgQol, "Ir ao treino automaticamente", CFG, "treinoAuto", function(on) if on then treino.forcarIr = true end end)
+	toggle(pgQol, "Ir ao treino automaticamente", CFG, "treinoAuto", function(on) if on then treino.forcarIr = true; treino.parouArea = false end end)
+	toggle(pgQol, "Parar ao atingir a próxima área", CFG, "treinoPararNaArea")
 	ciclo(pgQol, "Como ir ao treino", CFG, "treinoModo", { "Teleporte", "Andar" })
 	slider(pgQol, "Distância que conta como fora do círculo", CFG, "treinoRaio", 2, 20, 1, function(v) return math.floor(v) .. " studs" end)
 	slider(pgQol, "Voltar ao treino após ficar fora", CFG, "treinoVoltarApos", 1, 60, 1, function(v) return math.floor(v) .. " s" end)
+	toggle(pgQol, "Clicar sozinho no dedo (boost do treino)", CFG, "treinoDedo")
+	slider(pgQol, "Atraso antes de clicar no dedo", CFG, "dedoAtraso", 0, 2, 0.1, function(v) return string.format("%.1f s", v) end)
+	nota(pgQol, "O 👆 nasce em qualquer lugar da tela enquanto o treino está rodando. O script clica uma vez quando ele aparece e só clica de novo depois que ele some e volta. Shop, Index, Rewards, Animals e Leave ficam de fora.")
 	toggle(pgQol, "Upgrade automático do dummy (placa)", CFG, "treinoUpgrade")
 	slider(pgQol, "Intervalo entre tentativas de upgrade", CFG, "treinoUpgIntervalo", 2, 30, 1, function(v) return math.floor(v) .. " s" end)
 	acao(pgQol, "Ir ao treino agora", function() task.spawn(function() irAoTreino(true) end) end)
 	acao(pgQol, "Calibrar: estou no círculo agora", calibrarTreino)
 	local treinoInfo = infoCard(pgQol, "Treino: aguardando...")
-	nota(pgQol, "A base muda de lugar quando você reentra, então o ponto é calculado a partir da placa UPGRADE DUMMY do SEU plot (identificado pelos avisos do jogo e pelos seus pets). O upgrade só roda com dinheiro suficiente e perto da placa. Pausado enquanto o Auto-Capture estiver ligado.")
+	nota(pgQol, "A base muda de lugar quando você reentra, então o ponto é calculado a partir da placa UPGRADE DUMMY do SEU plot (identificado pelos avisos do jogo e pelos seus pets). O upgrade só roda com dinheiro suficiente e perto da placa. Com o Auto-Capture ligado, o treino só anda se o ciclo caça + treino estiver ligado.")
 	secao(pgQol, "Arco")
 	toggle(pgQol, "Auto-equipar melhor arco", CFG, "qolAutoArco")
 	acao(pgQol, "Equipar melhor agora", function()
@@ -2983,6 +3295,9 @@ local function construirUI()
 					or "Ponto de caça: nenhum salvo ainda"
 				treinoInfo.Text = treinoResumo()
 				resumoInfo.Text = textoResumo()
+				areaInfo.Text = textoProximaArea()
+				placarInfo.Text = textoPlacar()
+				ordemInfo.Text = textoOrdemEspecie()
 				capDiag.Text = textoDiagCaptura()
 				local nf = 0
 				for _, n in ipairs(RARIDADES) do if CFG.raridadesEsp[n] ~= false then nf = nf + 1 end end
@@ -3039,12 +3354,13 @@ local function construirUI()
 	layout = function()
 		local w = CFG.panelW
 		local compacto = w < 480
-		local sw = compacto and 46 or 104
-		sidebar.Size = UDim2.new(0, sw, 1, -72)
-		area.Position = UDim2.fromOffset(sw + 16, 66)
-		area.Size = UDim2.new(1, -(sw + 24), 1, -72)
+		local sw = compacto and 48 or 112
+		sidebar.Size = UDim2.new(0, sw, 1, -90)
+		area.Position = UDim2.fromOffset(sw + 16, 82)
+		area.Size = UDim2.new(1, -(sw + 24), 1, -90)
 		titulo.Visible = w >= 380
-		titulo.Size = UDim2.new(1, -216, 1, 0)
+		subtitulo.Visible = titulo.Visible
+		titulo.Size = UDim2.new(1, -216, 0, 22)
 		for nome, b in pairs(botoesAba) do
 			b.Text = textoAba(nome)
 			b.TextXAlignment = compacto and Enum.TextXAlignment.Center or Enum.TextXAlignment.Left
@@ -3064,7 +3380,7 @@ local function iniciar()
 		if CFG.raridadesCap[n] == nil then CFG.raridadesCap[n] = true end
 	end
 	apiUI = construirUI()
-	registrarNotificacao("Bazuca v2.6 carregado", "info")
+	registrarNotificacao("Bazuca v2.9 carregado", "info")
 	if not resolverRemotes() then
 		registrarNotificacao("Remotes Archery não encontrados (PlaceId correto?)", "erro")
 		return
@@ -3092,6 +3408,7 @@ local function iniciar()
 	iniciarLeituraRange()
 	iniciarAnimacao()
 	iniciarWebhook()
+	iniciarDedo()
 end
 local function fechar()
 	if not vivo then return end
