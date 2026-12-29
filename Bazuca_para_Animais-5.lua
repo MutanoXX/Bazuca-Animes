@@ -1,4 +1,4 @@
--- Luau | Bazuca para Animais v3.0 | PlaceId 105595312059255 (arquivo único)
+-- Luau | Bazuca para Animais v3.1 | PlaceId 105595312059255 (arquivo único)
 if not game:IsLoaded() then game.Loaded:Wait() end
 local CFG = {
 	tecla = "RightShift",
@@ -1570,9 +1570,12 @@ local function urlWebhook()
 	return nil
 end
 local function fmtTempo(seg)
-	seg = math.floor(seg)
-	local h, m = math.floor(seg / 3600), math.floor(seg % 3600 / 60)
+	seg = math.max(0, math.floor(tonumber(seg) or 0))
+	if seg < 60 then return seg .. "s" end
+	local h, m = math.floor(seg / 3600), math.floor((seg % 3600) / 60)
+	local s = seg % 60
 	if h > 0 then return h .. "h " .. m .. "min" end
+	if m < 3 then return m .. "min " .. s .. "s" end
 	return m .. "min"
 end
 local function sinalNum(n) return (n >= 0 and "+" or "-") .. abreviar(math.abs(n)) end
@@ -1582,14 +1585,40 @@ local function enfileirar(embed)
 	wh.fila[#wh.fila + 1] = { username = "Bazuca", embeds = { embed } }
 end
 local function rodape()
-	return { text = "Bazuca v3.0 · " .. tostring(lp.DisplayName or lp.Name) }
+	return { text = "Bazuca v3.1 · " .. tostring(lp.DisplayName or lp.Name) }
+end
+local SESSAO_ARQ = "BazucaSessao.json"
+local function gravarSessao()
+	if type(writefile) ~= "function" or not wh.inicioWall then return end
+	pcall(function()
+		writefile(SESSAO_ARQ, HttpService:JSONEncode({
+			inicio = wh.inicioWall, coinsUlt = wh.coinsUlt, rangeUlt = wh.rangeUlt,
+			ultimo = wh.ultimoWall, visto = os.time(),
+		}))
+	end)
+end
+local function lerSessao()
+	if type(isfile) ~= "function" or type(readfile) ~= "function" then return nil end
+	if not isfile(SESSAO_ARQ) then return nil end
+	local ok, s = pcall(function() return HttpService:JSONDecode(readfile(SESSAO_ARQ)) end)
+	if not ok or type(s) ~= "table" then return nil end
+	if os.time() - (tonumber(s.visto) or 0) > 45 * 60 then return nil end
+	if not tonumber(s.inicio) or tonumber(s.coinsUlt) == nil then return nil end
+	return s
 end
 local function montarRelatorio(titulo, cor)
 	local coins, rg = tonumber(S.coins) or 0, rangeAtual()
+	local agoraW = os.time()
+	if not wh.inicioWall then wh.inicioWall = agoraW end
+	local medindo = wh.coinsUlt ~= nil
+	local periodoSeg = medindo and math.max(0, agoraW - (wh.ultimoWall or wh.inicioWall)) or 0
+	local dCoins = medindo and (coins - wh.coinsUlt) or 0
+	local dRange = medindo and (rg - (wh.rangeUlt or rg)) or 0
+	local function linha(valor, delta)
+		if not medindo then return string.format("**%s**\ncontagem começou agora", valor) end
+		return string.format("**%s**\n%s em %s", valor, sinalNum(delta), fmtTempo(periodoSeg))
+	end
 	local ev = wh.ev
-	local periodo = (os.clock() - (wh.ultimoRelatorio or wh.inicio)) / 60
-	local dCoins = coins - (wh.coinsUlt or coins)
-	local dRange = rg - (wh.rangeUlt or rg)
 	local function oo(v) return v and "ON" or "OFF" end
 	local frases = {}
 	if (ev.capturas or 0) > 0 then frases[#frases + 1] = "capturou " .. ev.capturas end
@@ -1603,17 +1632,18 @@ local function montarRelatorio(titulo, cor)
 	if wh.ultimaCaptura then resumo = resumo .. "\nÚltima captura: " .. wh.ultimaCaptura end
 	local embed = {
 		title = titulo, color = cor,
-		description = string.format("**%s** · ativo há %s", tostring(lp.DisplayName or lp.Name), fmtTempo(os.clock() - wh.inicio)),
+		description = string.format("**%s** · ativo há %s", tostring(lp.DisplayName or lp.Name), fmtTempo(agoraW - wh.inicioWall)),
 		fields = {
-			{ name = "💰 Money", value = string.format("**%s**\n%s em %.0f min", abreviar(coins), sinalNum(dCoins), periodo), inline = true },
-			{ name = "🎯 Range", value = string.format("**%s**\n%s em %.0f min", rg > 0 and abreviar(rg) or "?", sinalNum(dRange), periodo), inline = true },
+			{ name = "💰 Money", value = linha(abreviar(coins), dCoins), inline = true },
+			{ name = "🎯 Range", value = linha(rg > 0 and abreviar(rg) or "?", dRange), inline = true },
 			{ name = "🐾 Capturas", value = string.format("+%d agora\n%d na sessão", ev.capturas or 0, cap.sessao or 0), inline = true },
 			{ name = "⚙️ Ligado", value = string.format("ESP %s · Captura %s · Treino %s", oo(CFG.espLigado), oo(CFG.capLigado), oo(CFG.treinoAuto)), inline = false },
 			{ name = "📝 Resumo", value = resumo, inline = false },
 		},
 		footer = rodape(), timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
 	}
-	wh.coinsUlt, wh.rangeUlt, wh.ultimoRelatorio = coins, rg, os.clock()
+	wh.coinsUlt, wh.rangeUlt, wh.ultimoWall, wh.ultimoRelatorio = coins, rg, agoraW, os.clock()
+	gravarSessao()
 	wh.ev = {}
 	return embed
 end
@@ -1682,15 +1712,32 @@ local function iniciarWebhook()
 		end
 	end)
 	task.spawn(function()
-		task.wait(10) -- deixa o State chegar
-		if CFG.webhookAtivo and urlWebhook() then
-			wh.coinsUlt, wh.rangeUlt = tonumber(S.coins) or 0, rangeAtual()
-			enfileirar(montarRelatorio("✅ Bazuca iniciado", 0x2ECC71))
-		else
-			wh.coinsUlt, wh.rangeUlt = tonumber(S.coins) or 0, rangeAtual()
+		local t0 = os.clock()
+		while vivo and os.clock() - t0 < 25 do
+			if (tonumber(S.coins) or 0) > 0 or rangeAtual() > 0 then break end
+			task.wait(0.5)
 		end
+		local sess = lerSessao()
+		if sess then
+			wh.inicioWall = tonumber(sess.inicio)
+			wh.coinsUlt = tonumber(sess.coinsUlt)
+			wh.rangeUlt = tonumber(sess.rangeUlt)
+			wh.ultimoWall = tonumber(sess.ultimo) or wh.inicioWall
+		end
+		if CFG.webhookAtivo and urlWebhook() then
+			enfileirar(montarRelatorio(sess and "🔁 Bazuca no servidor novo" or "✅ Bazuca iniciado", 0x2ECC71))
+		else
+			wh.inicioWall = wh.inicioWall or os.time()
+			wh.coinsUlt, wh.rangeUlt, wh.ultimoWall = tonumber(S.coins) or 0, rangeAtual(), os.time()
+			gravarSessao()
+		end
+		local vistoSalvo = os.time()
 		while vivo do
 			task.wait(5)
+			if os.time() - vistoSalvo >= 60 then
+				vistoSalvo = os.time()
+				gravarSessao()
+			end
 			if os.clock() >= wh.proximo then
 				wh.proximo = os.clock() + math.max(1, CFG.webhookMin) * 60
 				pcall(enfileirar, montarRelatorio("📊 Relatório do Bazuca", 0x9B59FF))
@@ -2109,7 +2156,7 @@ local function construirUI()
 		Font = F_BLACK, Text = "Bazuca", TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left,
 		TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 14 }, header)
 	local subtitulo = criar("TextLabel", { Size = UDim2.new(1, -200, 0, 14), Position = UDim2.fromOffset(50, 28), BackgroundTransparency = 1,
-		Font = F_SEMI, Text = "v3.0", TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left,
+		Font = F_SEMI, Text = "v3.1", TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left,
 		TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 14 }, header)
 	local abrirMenuPrincipal, abrirBusca -- definidos depois dos menus
 	local acoesHeader = criar("Frame", { Size = UDim2.new(0, 0, 0, 26), AutomaticSize = Enum.AutomaticSize.X, AnchorPoint = Vector2.new(1, 0.5),
@@ -3399,7 +3446,7 @@ local function iniciar()
 		if CFG.raridadesCap[n] == nil then CFG.raridadesCap[n] = true end
 	end
 	apiUI = construirUI()
-	registrarNotificacao("Bazuca v3.0 carregado", "info")
+	registrarNotificacao("Bazuca v3.1 carregado", "info")
 	if not resolverRemotes() then
 		registrarNotificacao("Remotes Archery não encontrados (PlaceId correto?)", "erro")
 		return
@@ -3439,6 +3486,7 @@ local function fechar()
 	pcall(function() if tracerGui then tracerGui:Destroy() end end)
 	pcall(function() if guiRef then guiRef:Destroy() end end)
 	pcall(salvarConfig)
+	pcall(gravarSessao)
 	if env.BazucaAnimais and env.BazucaAnimais.Fechar == fechar then env.BazucaAnimais = nil end
 end
 fecharScript = fechar
