@@ -1,4 +1,4 @@
--- Luau | Bazuca para Animais v2.9 | PlaceId 105595312059255 (arquivo único)
+-- Luau | Bazuca para Animais v3.0 | PlaceId 105595312059255 (arquivo único)
 if not game:IsLoaded() then game.Loaded:Wait() end
 local CFG = {
 	tecla = "RightShift",
@@ -1227,8 +1227,8 @@ local function tentarUpgrade()
 			treino.falhasUpg = treino.falhasUpg + 1
 			if treino.falhasUpg >= 5 then
 				treino.falhasUpg = 0
-				treino.pausaUpg = agora + 60
-				registrarNotificacao("Upgrade do treino sem resposta 5 vezes (dinheiro, distância ou botão diferente). Pausa de 60 s.", "erro")
+				treino.pausaUpg = agora + 300
+				treino.estado = "upgrade parado (já no máximo)"
 				return
 			end
 		end
@@ -1582,7 +1582,7 @@ local function enfileirar(embed)
 	wh.fila[#wh.fila + 1] = { username = "Bazuca", embeds = { embed } }
 end
 local function rodape()
-	return { text = "Bazuca v2.9 · " .. tostring(lp.DisplayName or lp.Name) }
+	return { text = "Bazuca v3.0 · " .. tostring(lp.DisplayName or lp.Name) }
 end
 local function montarRelatorio(titulo, cor)
 	local coins, rg = tonumber(S.coins) or 0, rangeAtual()
@@ -1913,16 +1913,25 @@ local function iniciarTreino()
 				end
 				if CFG.treinoPararNaArea and CFG.treinoAuto then
 					local th = type(S.nextArea) == "table" and tonumber(S.nextArea.threshold)
-					if th and rangeAtual() >= th then
-						CFG.treinoAuto = false
-						pcall(UI.retema)
-						if not treino.parouArea then
-							treino.parouArea = true
-							registrarNotificacao("Range da próxima área atingido (" .. tostring(S.nextArea.name or "") .. "). Treino automático desligado.", "ok")
+					local rg = rangeAtual()
+					if th and th > 0 and rg > 0 then
+						-- na entrada do servidor o range já pode estar acima da meta; só desliga se cruzar agora
+						if not treino.rangeVisto then
+							treino.rangeVisto = rg
+						elseif treino.rangeVisto < th and rg >= th then
+							CFG.treinoAuto = false
+							pcall(UI.retema)
+							pcall(agendarSalvar)
+							if not treino.parouArea then
+								treino.parouArea = true
+								registrarNotificacao("Range da próxima área atingido (" .. tostring(S.nextArea.name or "") .. "). Treino automático desligado.", "ok")
+							end
 						end
+						if rg > treino.rangeVisto then treino.rangeVisto = rg end
 					end
 				elseif not CFG.treinoPararNaArea then
 					treino.parouArea = false
+					treino.rangeVisto = nil
 				end
 				local cdCap = cooldownRestante()
 				local margemCap = math.max(8, (tonumber(CFG.cacaTimeout) or 20) * 0.45)
@@ -1981,9 +1990,9 @@ local function iniciarQoL()
 	end)
 end
 local THEMES = {
-	Ametista = { bg = Color3.fromRGB(14, 12, 24), bgDeep = Color3.fromRGB(9, 8, 16), side = Color3.fromRGB(20, 16, 34),
-		card = Color3.fromRGB(32, 26, 52), stroke = Color3.fromRGB(167, 139, 250), acc = Color3.fromRGB(196, 181, 253),
-		txt = Color3.fromRGB(245, 243, 255), mut = Color3.fromRGB(167, 159, 189), ok = Color3.fromRGB(52, 211, 153),
+	Ametista = { bg = Color3.fromRGB(13, 16, 22), bgDeep = Color3.fromRGB(8, 10, 14), side = Color3.fromRGB(22, 27, 36),
+		card = Color3.fromRGB(30, 36, 48), stroke = Color3.fromRGB(96, 165, 250), acc = Color3.fromRGB(147, 197, 253),
+		txt = Color3.fromRGB(241, 245, 249), mut = Color3.fromRGB(148, 163, 184), ok = Color3.fromRGB(52, 211, 153),
 		aviso = Color3.fromRGB(251, 191, 36), erro = Color3.fromRGB(251, 113, 133) },
 	Sangue = { bg = Color3.fromRGB(22, 10, 14), bgDeep = Color3.fromRGB(12, 6, 8), side = Color3.fromRGB(32, 14, 18),
 		card = Color3.fromRGB(48, 22, 28), stroke = Color3.fromRGB(248, 113, 113), acc = Color3.fromRGB(254, 165, 165),
@@ -2100,7 +2109,7 @@ local function construirUI()
 		Font = F_BLACK, Text = "Bazuca", TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left,
 		TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 14 }, header)
 	local subtitulo = criar("TextLabel", { Size = UDim2.new(1, -200, 0, 14), Position = UDim2.fromOffset(50, 28), BackgroundTransparency = 1,
-		Font = F_SEMI, Text = "para animais  ·  v2.9", TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left,
+		Font = F_SEMI, Text = "v3.0", TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left,
 		TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 14 }, header)
 	local abrirMenuPrincipal, abrirBusca -- definidos depois dos menus
 	local acoesHeader = criar("Frame", { Size = UDim2.new(0, 0, 0, 26), AutomaticSize = Enum.AutomaticSize.X, AnchorPoint = Vector2.new(1, 0.5),
@@ -2124,19 +2133,18 @@ local function construirUI()
 		mudou()
 	end
 	btnHeader("🔍", 1, 32, function() if abrirBusca then abrirBusca() end end)
-	btnHeader("MENU", 2, 50, function() if abrirMenuPrincipal then abrirMenuPrincipal() end end)
-	btnHeader("-", 3, 30, function() main.Visible = false end)
+	btnHeader("–", 3, 30, function() main.Visible = false end)
 	btnHeader("X", 4, 30, function() if fecharScript then fecharScript() end end)
 	local telemetria = criar("TextLabel", { Size = UDim2.new(1, -20, 0, 22), Position = UDim2.fromOffset(10, 54), BackgroundTransparency = 0.2,
 		Font = F_SEMI, TextSize = 10, Text = "FPS -- | Ping --ms | pronto", ZIndex = 13, BorderSizePixel = 0, Active = true,
 		TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd }, main)
 	canto(telemetria, 6)
-	local sidebar = criar("ScrollingFrame", { Size = UDim2.new(0, 112, 1, -90), Position = UDim2.fromOffset(10, 82), BackgroundTransparency = 0.08,
-		ScrollBarThickness = 2, ZIndex = 13, BorderSizePixel = 0, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y }, main)
-	canto(sidebar, 10)
-	criar("UIListLayout", { Padding = UDim.new(0, 5) }, sidebar)
-	criar("UIPadding", { PaddingTop = UDim.new(0, 6), PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6) }, sidebar)
-	local area = criar("Frame", { Size = UDim2.new(1, -136, 1, -90), Position = UDim2.fromOffset(128, 82), BackgroundTransparency = 1, ZIndex = 13 }, main)
+	local sidebar = criar("ScrollingFrame", { Size = UDim2.new(1, -16, 0, 34), Position = UDim2.fromOffset(8, 76), BackgroundTransparency = 1,
+		ScrollBarThickness = 0, ScrollingDirection = Enum.ScrollingDirection.X, ZIndex = 13, BorderSizePixel = 0,
+		CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.X }, main)
+	criar("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6),
+		VerticalAlignment = Enum.VerticalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder }, sidebar)
+	local area = criar("Frame", { Size = UDim2.new(1, -16, 1, -122), Position = UDim2.fromOffset(8, 114), BackgroundTransparency = 1, ZIndex = 13 }, main)
 	local arrasto
 	local function iniciarArrasto(i)
 		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
@@ -2200,12 +2208,11 @@ local function construirUI()
 		titulo.TextColor3 = TEMA.txt
 		subtitulo.TextColor3 = TEMA.mut
 		telemetria.BackgroundColor3 = TEMA.side; telemetria.TextColor3 = TEMA.mut
-		sidebar.BackgroundColor3 = TEMA.side; sidebar.ScrollBarImageColor3 = TEMA.stroke
+		sidebar.BackgroundTransparency = 1; sidebar.ScrollBarImageColor3 = TEMA.stroke
 		alca.TextColor3 = TEMA.acc
 	end)
-	local paginas, botoesAba, todosCards, linhas, abaTexto, iconeDe = {}, {}, {}, {}, {}, {}
+	local paginas, botoesAba, todosCards, linhas, abaTexto, abas = {}, {}, {}, {}, {}, {}
 	local function textoAba(nome)
-		if CFG.panelW < 480 then return iconeDe[nome] or nome end
 		return abaTexto[nome] or nome
 	end
 	local abaAtual = "Início"
@@ -2220,13 +2227,14 @@ local function construirUI()
 			b.BackgroundTransparency = (n == nome) and 0 or 0.35
 		end
 	end
-	local function criarAba(nome, icone)
-		local b = criar("TextButton", { Size = UDim2.new(1, 0, 0, 36), Font = F_BOLD, Text = "  " .. icone .. "  " .. nome, TextSize = 12,
-			TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 14, BorderSizePixel = 0, AutoButtonColor = false }, sidebar)
-		canto(b, 10)
+	local function criarAba(nome)
+		abas[#abas + 1] = nome
+		local b = criar("TextButton", { Size = UDim2.fromOffset(0, 28), AutomaticSize = Enum.AutomaticSize.X, LayoutOrder = #abas,
+			Font = F_BOLD, Text = nome, TextSize = 13, ZIndex = 14, BorderSizePixel = 0, AutoButtonColor = false }, sidebar)
+		criar("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12) }, b)
+		canto(b, 8)
 		botoesAba[nome] = b
-		abaTexto[nome] = b.Text
-		iconeDe[nome] = icone
+		abaTexto[nome] = nome
 		local sc = criar("ScrollingFrame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3,
 			CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, Visible = false, ZIndex = 14 }, area)
 		criar("UIListLayout", { Padding = UDim.new(0, 7), SortOrder = Enum.SortOrder.LayoutOrder }, sc)
@@ -2242,7 +2250,7 @@ local function construirUI()
 		end)
 		return pg
 	end
-	local COLS = (CFG.panelW >= 520) and 2 or 1 -- painel estreito (celular): 1 coluna, nada espremido
+	local COLS = 1
 	local function regSecao(pg, f)
 		local s = pg.secAtual
 		if s then s.itens[#s.itens + 1] = f; f.Visible = not s.fechada end
@@ -2505,12 +2513,15 @@ local function construirUI()
 		local fechada = fechadoPadrao == true
 		if type(CFG.secoesFechadas) == "table" and CFG.secoesFechadas[chave] ~= nil then fechada = CFG.secoesFechadas[chave] == true end
 		pg.secAtual = nil
-		local pai = slot(pg, 26, true)
+		local pai = slot(pg, 30, true)
+		canto(pai, 8)
+		local barra = criar("Frame", { Size = UDim2.new(0, 3, 0.55, 0), Position = UDim2.new(0, 8, 0.22, 0), BorderSizePixel = 0, ZIndex = 16 }, pai)
+		canto(barra, 2)
 		local sec = { itens = {}, fechada = fechada }
-		local b = criar("TextButton", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Font = F_BOLD, TextSize = 11,
+		local b = criar("TextButton", { Size = UDim2.new(1, -18, 1, 0), Position = UDim2.fromOffset(16, 0), BackgroundTransparency = 1, Font = F_BOLD, TextSize = 12,
 			TextXAlignment = Enum.TextXAlignment.Left, AutoButtonColor = false, ZIndex = 15 }, pai)
 		local function ref()
-			b.Text = (sec.fechada and "▸   " or "▾   ") .. texto
+			b.Text = (sec.fechada and "▸  " or "▾  ") .. texto
 			for _, f in ipairs(sec.itens) do f.Visible = not sec.fechada end
 		end
 		b.Activated:Connect(function()
@@ -2520,7 +2531,12 @@ local function construirUI()
 			ref()
 			mudou()
 		end)
-		ligar(function() b.TextColor3 = TEMA.acc end)
+		ligar(function()
+			pai.BackgroundColor3 = TEMA.side
+			pai.BackgroundTransparency = 0.15
+			barra.BackgroundColor3 = TEMA.acc
+			b.TextColor3 = TEMA.txt
+		end)
 		sec.ref = ref
 		ref()
 		pg.secAtual = sec
@@ -2846,12 +2862,13 @@ local function construirUI()
 		end)
 	end
 	UI.novaRaridade = function(n) for _, f in ipairs(gradesRar) do pcall(f, n) end end
-	local pgInicio = criarAba("Início", "★")
-	local pgEsp = criarAba("ESP", "👁")
-	local pgCap = criarAba("Captura", "🎯")
-	local pgQol = criarAba("Arcos", "🏹")
-	local pgCfg = criarAba("Config", "⚙")
-	local pgLog = criarAba("Log", "📜")
+	local pgInicio = criarAba("Início")
+	local pgCap = criarAba("Caça")
+	local pgTreino = criarAba("Treino")
+	local pgEsp = criarAba("ESP")
+	local pgQol = criarAba("Arcos")
+	local pgCfg = criarAba("Ajustes")
+	local pgLog = criarAba("Log")
 	local cacaInfo
 	local resumoInfo = infoCard(pgInicio, "Resumo: aguardando...")
 	local areaInfo = infoCard(pgInicio, "Próxima área: aguardando...")
@@ -2975,36 +2992,38 @@ local function construirUI()
 	end)
 	secao(pgCap, "Raridades a capturar")
 	gradeRaridades(pgCap, CFG.raridadesCap)
-	secao(pgQol, "Treino (círculo branco da sua base)")
-	toggle(pgQol, "Ir ao treino automaticamente", CFG, "treinoAuto", function(on) if on then treino.forcarIr = true; treino.parouArea = false end end)
-	toggle(pgQol, "Parar ao atingir a próxima área", CFG, "treinoPararNaArea")
-	ciclo(pgQol, "Como ir ao treino", CFG, "treinoModo", { "Teleporte", "Andar" })
-	slider(pgQol, "Distância que conta como fora do círculo", CFG, "treinoRaio", 2, 20, 1, function(v) return math.floor(v) .. " studs" end)
-	slider(pgQol, "Voltar ao treino após ficar fora", CFG, "treinoVoltarApos", 1, 60, 1, function(v) return math.floor(v) .. " s" end)
-	toggle(pgQol, "Clicar sozinho no dedo (boost do treino)", CFG, "treinoDedo")
-	slider(pgQol, "Atraso antes de clicar no dedo", CFG, "dedoAtraso", 0, 2, 0.1, function(v) return string.format("%.1f s", v) end)
-	nota(pgQol, "O 👆 nasce em qualquer lugar da tela enquanto o treino está rodando. O script clica uma vez quando ele aparece e só clica de novo depois que ele some e volta. Shop, Index, Rewards, Animals e Leave ficam de fora.")
-	toggle(pgQol, "Upgrade automático do dummy (placa)", CFG, "treinoUpgrade")
-	slider(pgQol, "Intervalo entre tentativas de upgrade", CFG, "treinoUpgIntervalo", 2, 30, 1, function(v) return math.floor(v) .. " s" end)
-	acao(pgQol, "Ir ao treino agora", function() task.spawn(function() irAoTreino(true) end) end)
-	acao(pgQol, "Calibrar: estou no círculo agora", calibrarTreino)
-	local treinoInfo = infoCard(pgQol, "Treino: aguardando...")
-	nota(pgQol, "A base muda de lugar quando você reentra, então o ponto é calculado a partir da placa UPGRADE DUMMY do SEU plot (identificado pelos avisos do jogo e pelos seus pets). O upgrade só roda com dinheiro suficiente e perto da placa. Com o Auto-Capture ligado, o treino só anda se o ciclo caça + treino estiver ligado.")
+	secao(pgTreino, "Ir ao dummy")
+	toggle(pgTreino, "Ir ao treino automaticamente", CFG, "treinoAuto", function(on) if on then treino.forcarIr = true; treino.parouArea = false; treino.rangeVisto = nil end end)
+	toggle(pgTreino, "Parar ao atingir a próxima área", CFG, "treinoPararNaArea")
+	ciclo(pgTreino, "Como ir ao treino", CFG, "treinoModo", { "Teleporte", "Andar" })
+	slider(pgTreino, "Distância que conta como fora do círculo", CFG, "treinoRaio", 2, 20, 1, function(v) return math.floor(v) .. " studs" end)
+	slider(pgTreino, "Voltar ao treino após ficar fora", CFG, "treinoVoltarApos", 1, 60, 1, function(v) return math.floor(v) .. " s" end)
+	acao(pgTreino, "Ir ao treino agora", function() task.spawn(function() irAoTreino(true) end) end)
+	acao(pgTreino, "Calibrar: estou no círculo agora", calibrarTreino)
+	secao(pgTreino, "Boost do dedo")
+	toggle(pgTreino, "Clicar sozinho no dedo", CFG, "treinoDedo")
+	slider(pgTreino, "Atraso antes de clicar", CFG, "dedoAtraso", 0, 2, 0.1, function(v) return string.format("%.1f s", v) end)
+	nota(pgTreino, "O 👆 aparece em qualquer lugar durante o treino. Clica quando surge e de novo só quando some e volta.")
+	secao(pgTreino, "Upgrade da placa")
+	toggle(pgTreino, "Upgrade automático do dummy", CFG, "treinoUpgrade")
+	slider(pgTreino, "Intervalo entre tentativas", CFG, "treinoUpgIntervalo", 2, 30, 1, function(v) return math.floor(v) .. " s" end)
+	nota(pgTreino, "Só tenta com dinheiro e perto da placa. Se já estiver no máximo, para sozinho e não manda aviso.")
+	local treinoInfo = infoCard(pgTreino, "Treino: aguardando...")
+	local trackerInfo = infoCard(pgTreino, "Treino: aguardando...")
 	secao(pgQol, "Arco")
 	toggle(pgQol, "Auto-equipar melhor arco", CFG, "qolAutoArco")
 	acao(pgQol, "Equipar melhor agora", function()
 		local b = melhorArco()
 		if b then equiparArco(b) else registrarNotificacao("Nenhum arco bow_NN encontrado", "erro") end
 	end)
-	nota(pgQol, "Seus arcos (toque para equipar — nunca compra). Toque em FIXAR no arco que é o seu melhor: o 'Equipar melhor' passa a usar sempre ele. Sem arco fixo, vale o maior exp_bow_NN e depois o maior bow_NN.")
+	nota(pgQol, "Toque no nome para equipar. FIXAR trava o arco que o automático vai usar.")
 	pgQol.ordem = pgQol.ordem + 1; pgQol.fila = nil
 	local arcosFrame = criar("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = pgQol.ordem }, pgQol.scroll)
 	regSecao(pgQol, arcosFrame)
 	criar("UIListLayout", { Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder }, arcosFrame)
-	secao(pgQol, "Sessão", true)
-	toggle(pgQol, "Notificações da sessão", CFG, "qolNotificar")
-	toggle(pgQol, "Auto-salvar config", CFG, "qolAutoSalvar", function(on) if on then salvarConfig() end end)
-	local trackerInfo = infoCard(pgQol, "Treino: aguardando...")
+	secao(pgCfg, "Sessão", true)
+	toggle(pgCfg, "Notificações da sessão", CFG, "qolNotificar")
+	toggle(pgCfg, "Auto-salvar config", CFG, "qolAutoSalvar", function(on) if on then salvarConfig() end end)
 	local arcosSig = ""
 	local function atualizarArcos()
 		local ids = {}
@@ -3327,7 +3346,8 @@ local function construirUI()
 					end
 				end
 				marca("ESP", CFG.espLigado or CFG.espMeusPets)
-				marca("Captura", CFG.capLigado)
+				marca("Caça", CFG.capLigado)
+				marca("Treino", CFG.treinoAuto or CFG.treinoDedo)
 				local ls = {}
 				for i, h in ipairs(cap.historico) do
 					if i > 6 then break end
@@ -3352,23 +3372,22 @@ local function construirUI()
 		end
 	end)
 	layout = function()
-		local w = CFG.panelW
-		local compacto = w < 480
-		local sw = compacto and 48 or 112
-		sidebar.Size = UDim2.new(0, sw, 1, -90)
-		area.Position = UDim2.fromOffset(sw + 16, 82)
-		area.Size = UDim2.new(1, -(sw + 24), 1, -90)
-		titulo.Visible = w >= 380
+		sidebar.Size = UDim2.new(1, -16, 0, 34)
+		sidebar.Position = UDim2.fromOffset(8, 76)
+		area.Position = UDim2.fromOffset(8, 114)
+		area.Size = UDim2.new(1, -16, 1, -122)
+		titulo.Visible = CFG.panelW >= 340
 		subtitulo.Visible = titulo.Visible
-		titulo.Size = UDim2.new(1, -216, 0, 22)
+		titulo.Size = UDim2.new(1, -150, 0, 22)
 		for nome, b in pairs(botoesAba) do
 			b.Text = textoAba(nome)
-			b.TextXAlignment = compacto and Enum.TextXAlignment.Center or Enum.TextXAlignment.Left
-			b.TextSize = compacto and 15 or 11
 		end
 	end
 	layout()
-	mostrar(paginas[CFG.ultimaAba] and CFG.ultimaAba or "Início")
+	local abaInicial = CFG.ultimaAba
+	if abaInicial == "Captura" then abaInicial = "Caça"
+	elseif abaInicial == "Config" then abaInicial = "Ajustes" end
+	mostrar(paginas[abaInicial] and abaInicial or "Início")
 	retema()
 	return { Alternar = alternarPainel }
 end
@@ -3380,7 +3399,7 @@ local function iniciar()
 		if CFG.raridadesCap[n] == nil then CFG.raridadesCap[n] = true end
 	end
 	apiUI = construirUI()
-	registrarNotificacao("Bazuca v2.9 carregado", "info")
+	registrarNotificacao("Bazuca v3.0 carregado", "info")
 	if not resolverRemotes() then
 		registrarNotificacao("Remotes Archery não encontrados (PlaceId correto?)", "erro")
 		return
