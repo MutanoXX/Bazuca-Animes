@@ -1,4 +1,4 @@
--- Luau | Bazuca para Animais v3.3 | PlaceId 105595312059255 (arquivo único)
+-- Luau | Bazuca para Animais v3.4 | PlaceId 105595312059255 (arquivo único)
 if not game:IsLoaded() then game.Loaded:Wait() end
 local CFG = {
 	tecla = "RightShift",
@@ -1610,7 +1610,7 @@ local function enfileirar(embed)
 	wh.fila[#wh.fila + 1] = { username = "Bazuca", embeds = { embed } }
 end
 local function rodape()
-	return { text = "Bazuca v3.3 · " .. tostring(lp.DisplayName or lp.Name) }
+	return { text = "Bazuca v3.4 · " .. tostring(lp.DisplayName or lp.Name) }
 end
 local SESSAO_ARQ = "BazucaSessao.json"
 local function gravarSessao()
@@ -2187,7 +2187,7 @@ local function construirUI()
 		Font = F_BLACK, Text = "Bazuca", TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left,
 		TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 14 }, header)
 	local subtitulo = criar("TextLabel", { Size = UDim2.new(1, -200, 0, 14), Position = UDim2.fromOffset(50, 28), BackgroundTransparency = 1,
-		Font = F_SEMI, Text = "segure aqui para mover", TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left,
+		Font = F_SEMI, Text = "abas embaixo · arraste esta faixa", TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left,
 		TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 14 }, header)
 	local abrirMenuPrincipal, abrirBusca -- definidos depois dos menus
 	local acoesHeader = criar("Frame", { Size = UDim2.new(0, 0, 0, 26), AutomaticSize = Enum.AutomaticSize.X, AnchorPoint = Vector2.new(1, 0.5),
@@ -2213,16 +2213,9 @@ local function construirUI()
 	btnHeader("🔍", 1, 32, function() if abrirBusca then abrirBusca() end end)
 	btnHeader("–", 3, 30, function() main.Visible = false end)
 	btnHeader("X", 4, 30, function() if fecharScript then fecharScript() end end)
-	local telemetria = criar("TextLabel", { Size = UDim2.new(1, -20, 0, 22), Position = UDim2.fromOffset(10, 54), BackgroundTransparency = 0.2,
-		Font = F_SEMI, TextSize = 10, Text = "FPS -- | Ping --ms | pronto", ZIndex = 13, BorderSizePixel = 0, Active = true,
-		TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd }, main)
-	canto(telemetria, 6)
-	local sidebar = criar("ScrollingFrame", { Size = UDim2.new(1, -16, 0, 34), Position = UDim2.fromOffset(8, 76), BackgroundTransparency = 1,
-		ScrollBarThickness = 0, ScrollingDirection = Enum.ScrollingDirection.X, ZIndex = 13, BorderSizePixel = 0,
-		CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.X }, main)
-	criar("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6),
-		VerticalAlignment = Enum.VerticalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder }, sidebar)
-	local area = criar("Frame", { Size = UDim2.new(1, -16, 1, -122), Position = UDim2.fromOffset(8, 114), BackgroundTransparency = 1, ZIndex = 13 }, main)
+	local area = criar("Frame", { Size = UDim2.new(1, -16, 1, -112), Position = UDim2.fromOffset(8, 54), BackgroundTransparency = 1, ZIndex = 13 }, main)
+	local barraAbas = criar("Frame", { Size = UDim2.new(1, 0, 0, 52), Position = UDim2.new(0, 0, 1, -52), BorderSizePixel = 0, ZIndex = 20 }, main)
+	local barraLinha = criar("Frame", { Size = UDim2.new(1, 0, 0, 1), BorderSizePixel = 0, ZIndex = 21 }, barraAbas)
 	local arrasto
 	local function iniciarArrasto(i)
 		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
@@ -2230,7 +2223,6 @@ local function construirUI()
 		end
 	end
 	header.InputBegan:Connect(iniciarArrasto)
-	telemetria.InputBegan:Connect(iniciarArrasto)
 	conectar(UserInputService.InputChanged, function(i)
 		if not arrasto then return end
 		if i.UserInputType ~= Enum.UserInputType.MouseMovement and i.UserInputType ~= Enum.UserInputType.Touch then return end
@@ -2263,7 +2255,7 @@ local function construirUI()
 			end
 		end
 	end)
-	local alca = criar("TextButton", { Size = UDim2.fromOffset(28, 28), Position = UDim2.new(1, -28, 1, -28), BackgroundTransparency = 1, Text = "◢",
+	local alca = criar("TextButton", { Size = UDim2.fromOffset(28, 28), Position = UDim2.new(1, -30, 1, -80), BackgroundTransparency = 1, Text = "◢",
 		Font = F_BOLD, TextSize = 15, ZIndex = 25 }, main)
 	do
 		local est
@@ -2299,8 +2291,8 @@ local function construirUI()
 		logo.BackgroundColor3 = TEMA.acc; logo.TextColor3 = TEMA.bgDeep; logoStroke.Color = TEMA.acc
 		titulo.TextColor3 = TEMA.txt
 		subtitulo.TextColor3 = TEMA.mut
-		telemetria.BackgroundColor3 = TEMA.side; telemetria.TextColor3 = TEMA.mut
-		sidebar.BackgroundTransparency = 1; sidebar.ScrollBarImageColor3 = TEMA.stroke
+		barraAbas.BackgroundColor3 = TEMA.bgDeep
+		barraLinha.BackgroundColor3 = TEMA.stroke
 		alca.TextColor3 = TEMA.acc
 	end)
 	local paginas, botoesAba, todosCards, linhas, abaTexto, abas = {}, {}, {}, {}, {}, {}
@@ -2308,37 +2300,49 @@ local function construirUI()
 		return abaTexto[nome] or nome
 	end
 	local abaAtual = "Início"
+	local abaPonto = {}
+	local function pintarAba(nome, b)
+		local on = abaAtual == nome
+		local lbl, ind, ponto = b:FindFirstChild("Nome"), b:FindFirstChild("Ind"), b:FindFirstChild("Ponto")
+		if lbl then
+			lbl.Text = textoAba(nome)
+			lbl.TextColor3 = on and TEMA.bgDeep or TEMA.mut
+		end
+		if ind then ind.Visible = on; ind.BackgroundColor3 = on and TEMA.bgDeep or TEMA.acc end
+		if ponto then ponto.Visible = abaPonto[nome] == true; ponto.BackgroundColor3 = TEMA.ok end
+		b.BackgroundColor3 = on and TEMA.acc or TEMA.bgDeep
+		b.BackgroundTransparency = on and 0 or 1
+	end
 	local function mostrar(nome)
 		abaAtual = nome
 		CFG.ultimaAba = nome
 		for n, p in pairs(paginas) do p.scroll.Visible = (n == nome) end
 		if paginas[nome] then paginas[nome].scroll.CanvasPosition = Vector2.new(0, 0) end
-		for n, b in pairs(botoesAba) do
-			b.BackgroundColor3 = (n == nome) and TEMA.acc or TEMA.card
-			b.TextColor3 = (n == nome) and TEMA.bgDeep or TEMA.txt
-			b.BackgroundTransparency = (n == nome) and 0 or 0.35
-		end
+		for n, b in pairs(botoesAba) do pintarAba(n, b) end
 	end
 	local function criarAba(nome)
 		abas[#abas + 1] = nome
-		local b = criar("TextButton", { Size = UDim2.fromOffset(0, 28), AutomaticSize = Enum.AutomaticSize.X, LayoutOrder = #abas,
-			Font = F_BOLD, Text = nome, TextSize = 12, ZIndex = 14, BorderSizePixel = 0, AutoButtonColor = false }, sidebar)
-		criar("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, b)
+		local curto = (nome == "Ajustes") and "Ajuste" or nome
+		local b = criar("TextButton", { BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 21, BorderSizePixel = 0 }, barraAbas)
 		canto(b, 8)
+		local ind = criar("Frame", { Name = "Ind", Size = UDim2.new(0.4, 0, 0, 3), Position = UDim2.new(0.3, 0, 0, 4), BorderSizePixel = 0, ZIndex = 22, Visible = false }, b)
+		canto(ind, 2)
+		local ponto = criar("Frame", { Name = "Ponto", Size = UDim2.fromOffset(5, 5), Position = UDim2.new(0.5, 10, 0, 8), BorderSizePixel = 0, ZIndex = 22, Visible = false }, b)
+		canto(ponto, 3)
+		criar("TextLabel", { Name = "Nome", Size = UDim2.new(1, -2, 0, 16), Position = UDim2.new(0, 1, 1, -20), BackgroundTransparency = 1,
+			Font = F_BOLD, Text = curto, TextSize = 10, ZIndex = 22, TextTruncate = Enum.TextTruncate.AtEnd }, b)
 		botoesAba[nome] = b
-		abaTexto[nome] = nome
+		abaTexto[nome] = curto
 		local sc = criar("ScrollingFrame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3,
 			CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, Visible = false, ZIndex = 14 }, area)
-		criar("UIListLayout", { Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder }, sc)
-		criar("UIPadding", { PaddingRight = UDim.new(0, 4), PaddingBottom = UDim.new(0, 36) }, sc)
+		criar("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, sc)
+		criar("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingRight = UDim.new(0, 4), PaddingBottom = UDim.new(0, 16) }, sc)
 		local pg = { scroll = sc, fila = nil, ordem = 0, nome = nome }
 		paginas[nome] = pg
 		b.Activated:Connect(function() mostrar(nome) end)
 		ligar(function()
 			sc.ScrollBarImageColor3 = TEMA.stroke
-			b.BackgroundColor3 = (abaAtual == nome) and TEMA.acc or TEMA.card
-			b.TextColor3 = (abaAtual == nome) and TEMA.bgDeep or TEMA.txt
-			b.BackgroundTransparency = (abaAtual == nome) and 0 or 0.35
+			pintarAba(nome, b)
 		end)
 		return pg
 	end
@@ -2348,6 +2352,12 @@ local function construirUI()
 		if s then s.itens[#s.itens + 1] = f; f.Visible = not s.fechada end
 	end
 	local function slot(pg, altura, cheio, meia)
+		if pg.secAtual and pg.secAtual.body then
+			pg.fila = nil
+			pg.ordem = pg.ordem + 1
+			local f = criar("Frame", { Size = UDim2.new(1, 0, 0, altura), BackgroundTransparency = 1, LayoutOrder = pg.ordem, ZIndex = 15 }, pg.secAtual.body)
+			return f, UDim2.new(1, 0, 1, 0), UDim2.new(0, 0, 0, 0)
+		end
 		if COLS == 1 and not meia then cheio = true end
 		if cheio then
 			pg.fila = nil
@@ -2367,6 +2377,21 @@ local function construirUI()
 		pg.fila.n = pg.fila.n + 1
 		local pos = (pg.fila.n == 1) and UDim2.new(0, 0, 0, 0) or UDim2.new(0.5, 4, 0, 0)
 		return pg.fila.frame, UDim2.new(0.5, -4, 1, 0), pos
+	end
+	local function achatar(pg, card, st, estilo)
+		if not (pg.secAtual and pg.secAtual.body) then return end
+		local div = criar("Frame", { Size = UDim2.new(1, -12, 0, 1), Position = UDim2.new(0, 6, 1, -1), BackgroundTransparency = 0.72, BorderSizePixel = 0, ZIndex = 16 }, card)
+		ligar(function()
+			if estilo == "primario" then
+				card.BackgroundColor3 = TEMA.acc
+				card.TextColor3 = TEMA.bgDeep
+				card.BackgroundTransparency = 0
+			else
+				card.BackgroundTransparency = 1
+			end
+			if st then st.Transparency = 1 end
+			div.BackgroundColor3 = TEMA.stroke
+		end)
 	end
 	local function registrar(card, texto, pg)
 		todosCards[#todosCards + 1] = { card = card, texto = texto, titulo = string.lower(texto), pg = pg, sec = pg and pg.secAtual }
@@ -2605,15 +2630,25 @@ local function construirUI()
 		local fechada = fechadoPadrao == true
 		if type(CFG.secoesFechadas) == "table" and CFG.secoesFechadas[chave] ~= nil then fechada = CFG.secoesFechadas[chave] == true end
 		pg.secAtual = nil
-		local pai = slot(pg, 22, true)
-		local sec = { itens = {}, fechada = fechada }
-		local b = criar("TextButton", { Size = UDim2.new(1, -4, 1, 0), Position = UDim2.fromOffset(2, 0), BackgroundTransparency = 1, Font = F_BOLD, TextSize = 11,
-			TextXAlignment = Enum.TextXAlignment.Left, AutoButtonColor = false, ZIndex = 15 }, pai)
+		pg.fila = nil
+		pg.ordem = pg.ordem + 1
+		local wrap = criar("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BorderSizePixel = 0, LayoutOrder = pg.ordem, ZIndex = 14 }, pg.scroll)
+		canto(wrap, 14)
+		local st = criar("UIStroke", { Thickness = 1, Transparency = 0.35 }, wrap)
+		criar("UIListLayout", { Padding = UDim.new(0, 0), SortOrder = Enum.SortOrder.LayoutOrder }, wrap)
+		local head = criar("TextButton", { Size = UDim2.new(1, 0, 0, 36), BackgroundTransparency = 1, Font = F_BOLD, TextSize = 13,
+			TextXAlignment = Enum.TextXAlignment.Left, AutoButtonColor = false, ZIndex = 15, LayoutOrder = 1, BorderSizePixel = 0 }, wrap)
+		criar("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 10) }, head)
+		local body = criar("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
+			Visible = not fechada, ZIndex = 15, LayoutOrder = 2, BorderSizePixel = 0 }, wrap)
+		criar("UIListLayout", { Padding = UDim.new(0, 0), SortOrder = Enum.SortOrder.LayoutOrder }, body)
+		criar("UIPadding", { PaddingLeft = UDim.new(0, 2), PaddingRight = UDim.new(0, 2), PaddingBottom = UDim.new(0, 4) }, body)
+		local sec = { itens = {}, fechada = fechada, body = body }
 		local function ref()
-			b.Text = (sec.fechada and "▸  " or "▾  ") .. string.upper(texto)
-			for _, f in ipairs(sec.itens) do f.Visible = not sec.fechada end
+			head.Text = (sec.fechada and "▸   " or "▾   ") .. texto
+			body.Visible = not sec.fechada
 		end
-		b.Activated:Connect(function()
+		head.Activated:Connect(function()
 			sec.fechada = not sec.fechada
 			if type(CFG.secoesFechadas) ~= "table" then CFG.secoesFechadas = {} end
 			CFG.secoesFechadas[chave] = sec.fechada
@@ -2621,18 +2656,28 @@ local function construirUI()
 			mudou()
 		end)
 		ligar(function()
-			b.TextColor3 = TEMA.acc
+			wrap.BackgroundColor3 = TEMA.side
+			wrap.BackgroundTransparency = 0
+			st.Color = TEMA.stroke
+			head.TextColor3 = TEMA.txt
 		end)
 		sec.ref = ref
 		ref()
 		pg.secAtual = sec
 	end
+	local function solto(pg)
+		pg.secAtual = nil
+		pg.fila = nil
+	end
 	local function nota(pg, texto)
-		pg.ordem = pg.ordem + 1; pg.fila = nil
-		local l = criar("TextLabel", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Text = texto,
+		pg.ordem = pg.ordem + 1
+		pg.fila = nil
+		local destino = (pg.secAtual and pg.secAtual.body) or pg.scroll
+		local l = criar("TextLabel", { Size = UDim2.new(1, -16, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Text = texto,
 			Font = Enum.Font.Gotham, TextSize = 11, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left,
-			TextYAlignment = Enum.TextYAlignment.Top, LayoutOrder = pg.ordem, ZIndex = 15 }, pg.scroll)
-		regSecao(pg, l)
+			TextYAlignment = Enum.TextYAlignment.Top, LayoutOrder = pg.ordem, ZIndex = 15 }, destino)
+		criar("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 8), PaddingBottom = UDim.new(0, 6) }, l)
+		if not pg.secAtual then regSecao(pg, l) end
 		ligar(function() l.TextColor3 = TEMA.mut end)
 		return l
 	end
@@ -2670,6 +2715,7 @@ local function construirUI()
 			if aoMudar then pcall(aoMudar, tbl[chave]) end
 			mudou()
 		end)
+		achatar(pg, card, st)
 		registrar(card, label, pg)
 	end
 	local function acao(pg, label, fn, estilo, confirmar)
@@ -2703,6 +2749,11 @@ local function construirUI()
 			local ok, e = pcall(fn)
 			if not ok then registrarNotificacao("Erro: " .. tostring(e), "erro") end
 		end)
+		if pg.secAtual and estilo ~= "primario" then
+			card.TextXAlignment = Enum.TextXAlignment.Left
+			criar("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 8) }, card)
+		end
+		achatar(pg, card, st, estilo)
 		registrar(card, label, pg)
 		return card
 	end
@@ -2731,6 +2782,7 @@ local function construirUI()
 				mudou()
 			end })
 		end)
+		achatar(pg, card, st)
 		registrar(card, label, pg)
 	end
 	local function itensAreas(atual)
@@ -2771,6 +2823,7 @@ local function construirUI()
 				mudou()
 			end })
 		end)
+		achatar(pg, card, st)
 		registrar(card, label, pg)
 	end
 	local function campoTexto(pg, label, tbl, chave, dica)
@@ -2796,6 +2849,7 @@ local function construirUI()
 			mudou()
 			mostrar()
 		end)
+		achatar(pg, card, st)
 		ligar(function()
 			card.BackgroundColor3 = TEMA.card; st.Color = TEMA.stroke; lbl.TextColor3 = TEMA.txt
 			caixa.BackgroundColor3 = TEMA.bgDeep; caixa.TextColor3 = TEMA.acc; caixa.PlaceholderColor3 = TEMA.mut
@@ -2824,6 +2878,7 @@ local function construirUI()
 				mudou()
 			end })
 		end)
+		achatar(pg, card, st)
 		registrar(card, label, pg)
 	end
 	local function slider(pg, label, tbl, chave, minV, maxV, passo, fmt, aoMudar)
@@ -2885,18 +2940,23 @@ local function construirUI()
 				mudou()
 			end
 		end)
+		achatar(pg, card, st)
 		registrar(card, label, pg)
 	end
 	local function infoCard(pg, texto)
+		local dentro = pg.secAtual and pg.secAtual.body
 		local pai = slot(pg, 0, true)
 		pai.AutomaticSize = Enum.AutomaticSize.Y
-		local l = criar("TextLabel", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 0.04, Text = texto,
+		local l = criar("TextLabel", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = dentro and 1 or 0.04, Text = texto,
 			Font = F_SEMI, TextSize = 11, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
 			ZIndex = 15, BorderSizePixel = 0 }, pai)
-		canto(l, 12)
+		if not dentro then canto(l, 12) end
 		criar("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 8), PaddingTop = UDim.new(0, 7), PaddingBottom = UDim.new(0, 7) }, l)
-		local st = criar("UIStroke", { Transparency = 0.5 }, l)
-		ligar(function() l.BackgroundColor3 = TEMA.card; l.TextColor3 = TEMA.txt; st.Color = TEMA.stroke end)
+		local st = (not dentro) and criar("UIStroke", { Transparency = 0.5 }, l) or nil
+		ligar(function()
+			l.TextColor3 = TEMA.txt
+			if st then l.BackgroundColor3 = TEMA.card; st.Color = TEMA.stroke end
+		end)
 		return l
 	end
 	local function kpi(pg, titulo)
@@ -2956,18 +3016,7 @@ local function construirUI()
 	local pgCfg = criarAba("Ajustes")
 	local pgLog = criarAba("Log")
 	local cacaInfo
-	local resumoInfo = infoCard(pgInicio, "Resumo: aguardando...")
-	local areaInfo = infoCard(pgInicio, "Próxima área: aguardando...")
-	local placarInfo = infoCard(pgInicio, "Placar: aguardando...")
-	local kCap = kpi(pgInicio, "Capturas (sessão)")
-	local kTaxa = kpi(pgInicio, "Taxa de acerto")
-	local kRange = kpi(pgInicio, "Range / limite Z")
-	local kCd = kpi(pgInicio, "Cooldown")
-	local kAlvos = kpi(pgInicio, "Alvos acessíveis")
-	local kCoins = kpi(pgInicio, "Coins")
-	local kEstado = kpi(pgInicio, "Estado do Auto-Capture")
-	local kProx = kpi(pgInicio, "Próximo alvo")
-	secao(pgInicio, "Atalhos")
+	secao(pgInicio, "Agora")
 	toggle(pgInicio, "Auto-Capture", CFG, "capLigado", function(on) cap.falhas = 0; if on then registrarNotificacao("Auto-Capture ligado", "info") end end)
 	toggle(pgInicio, "ESP de alvos", CFG, "espLigado", espForcar)
 	acao(pgInicio, "Equipar melhor arco", function()
@@ -2983,6 +3032,18 @@ local function construirUI()
 		registrarNotificacao("PÂNICO: tudo desligado", "erro")
 	end
 	acao(pgInicio, "PÂNICO (desliga tudo)", panico, "perigo")
+	solto(pgInicio)
+	local resumoInfo = infoCard(pgInicio, "Resumo: aguardando...")
+	local areaInfo = infoCard(pgInicio, "Próxima área: aguardando...")
+	local placarInfo = infoCard(pgInicio, "Placar: aguardando...")
+	local kCap = kpi(pgInicio, "Capturas (sessão)")
+	local kTaxa = kpi(pgInicio, "Taxa de acerto")
+	local kRange = kpi(pgInicio, "Range / limite Z")
+	local kCd = kpi(pgInicio, "Cooldown")
+	local kAlvos = kpi(pgInicio, "Alvos acessíveis")
+	local kCoins = kpi(pgInicio, "Coins")
+	local kEstado = kpi(pgInicio, "Estado do Auto-Capture")
+	local kProx = kpi(pgInicio, "Próximo alvo")
 	local histInfo = infoCard(pgInicio, "Últimas capturas: (nenhuma)")
 	secao(pgEsp, "Status")
 	local espInfo = infoCard(pgEsp, "ESP: ...")
@@ -3094,6 +3155,7 @@ local function construirUI()
 	toggle(pgTreino, "Upgrade automático do dummy", CFG, "treinoUpgrade")
 	slider(pgTreino, "Intervalo entre tentativas", CFG, "treinoUpgIntervalo", 2, 30, 1, function(v) return math.floor(v) .. " s" end)
 	nota(pgTreino, "Só tenta com dinheiro e perto da placa. Se já estiver no máximo, para sozinho e não manda aviso.")
+	solto(pgTreino)
 	local treinoInfo = infoCard(pgTreino, "Treino: aguardando...")
 	local trackerInfo = infoCard(pgTreino, "Treino: aguardando...")
 	secao(pgQol, "Arco")
@@ -3104,8 +3166,7 @@ local function construirUI()
 	end)
 	nota(pgQol, "Toque no nome para equipar. FIXAR trava o arco que o automático vai usar.")
 	pgQol.ordem = pgQol.ordem + 1; pgQol.fila = nil
-	local arcosFrame = criar("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = pgQol.ordem }, pgQol.scroll)
-	regSecao(pgQol, arcosFrame)
+	local arcosFrame = criar("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = pgQol.ordem, ZIndex = 15 }, pgQol.secAtual.body)
 	criar("UIListLayout", { Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder }, arcosFrame)
 	secao(pgCfg, "Sessão", true)
 	toggle(pgCfg, "Notificações da sessão", CFG, "qolNotificar")
@@ -3344,28 +3405,6 @@ local function construirUI()
 			alternarPainel()
 		end
 	end)
-	task.spawn(function()
-		local intro = criar("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = TEMA.bgDeep, BackgroundTransparency = 0.2, ZIndex = 100, Active = false }, gui)
-		local anel = criar("Frame", { Size = UDim2.fromOffset(20, 20), Position = UDim2.fromScale(0.5, 0.45), AnchorPoint = Vector2.new(0.5, 0.5),
-			BackgroundTransparency = 1, ZIndex = 101 }, intro)
-		canto(anel, 200)
-		local aSt = criar("UIStroke", { Color = TEMA.acc, Thickness = 3 }, anel)
-		local tt = criar("TextLabel", { Size = UDim2.fromOffset(380, 30), Position = UDim2.fromScale(0.5, 0.58), AnchorPoint = Vector2.new(0.5, 0.5),
-			BackgroundTransparency = 1, Font = F_BLACK, Text = "", TextColor3 = TEMA.txt, TextSize = 18, ZIndex = 102 }, intro)
-		TweenService:Create(anel, TweenInfo.new(0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = UDim2.fromOffset(200, 200) }):Play()
-		TweenService:Create(aSt, TweenInfo.new(0.7), { Transparency = 1 }):Play()
-		local txt = "BAZUCA PARA ANIMAIS"
-		for n = 1, #txt do
-			if not intro.Parent then break end
-			tt.Text = string.sub(txt, 1, n)
-			task.wait(0.025)
-		end
-		task.wait(0.3)
-		TweenService:Create(intro, TweenInfo.new(0.3), { BackgroundTransparency = 1 }):Play()
-		TweenService:Create(tt, TweenInfo.new(0.3), { TextTransparency = 1 }):Play()
-		task.wait(0.32)
-		pcall(function() intro:Destroy() end)
-	end)
 	local frames, ultimoT, hue, fpsAtual, fpsAplicado = 0, os.clock(), 0, 0, -1
 	conectar(RunService.RenderStepped, function(dt)
 		frames = frames + 1
@@ -3385,8 +3424,7 @@ local function construirUI()
 				pcall(function() ping = math.floor(game:GetService("Stats").Network.ServerStatsItem["Data Ping"]:GetValue()) end)
 				local lz = limiteZ()
 				local cd = cooldownRestante()
-				telemetria.Text = string.format("FPS %d · %dms · %s · CD %.0fs · %s", fpsAtual, ping,
-					CFG.capLigado and "AUTO" or "manual", cd, cap.estado)
+				subtitulo.Text = string.format("%s · %d fps · %dms · CD %.0fs", CFG.capLigado and "Caçando" or "Parado", fpsAtual, ping, cd)
 				kCap.Text = tostring(cap.sessao)
 				kTaxa.Text = cap.tiros > 0 and string.format("%d/%d (%d%%)", cap.acertos, cap.tiros, math.floor(cap.acertos * 100 / cap.tiros)) or "0/0"
 				kRange.Text = abreviar(rangeAtual()) .. " / " .. (lz and tostring(math.floor(lz)) or "?")
@@ -3425,11 +3463,11 @@ local function construirUI()
 				if CFG.espLigado then txt = txt .. "\n" .. textoDiagEsp() end
 				espInfo.Text = txt
 				local function marca(nome, ativo)
-					local b, base = botoesAba[nome], textoAba(nome)
-					if b and base then
-						local t = ativo and (base .. " ●") or base
-						if b.Text ~= t then b.Text = t end
-					end
+					local ligado = ativo and true or false
+					if abaPonto[nome] == ligado then return end
+					abaPonto[nome] = ligado
+					local b = botoesAba[nome]
+					if b then pintarAba(nome, b) end
 				end
 				marca("ESP", CFG.espLigado or CFG.espMeusPets)
 				marca("Caça", CFG.capLigado)
@@ -3458,16 +3496,18 @@ local function construirUI()
 		end
 	end)
 	layout = function()
-		sidebar.Size = UDim2.new(1, -16, 0, 34)
-		sidebar.Position = UDim2.fromOffset(8, 76)
-		area.Position = UDim2.fromOffset(8, 114)
-		area.Size = UDim2.new(1, -16, 1, -122)
-		titulo.Visible = CFG.panelW >= 340
-		subtitulo.Visible = titulo.Visible
-		titulo.Size = UDim2.new(1, -150, 0, 22)
-		for nome, b in pairs(botoesAba) do
-			b.Text = textoAba(nome)
+		local n = math.max(#abas, 1)
+		for i, nome in ipairs(abas) do
+			local b = botoesAba[nome]
+			b.Size = UDim2.new(1 / n, -4, 1, -12)
+			b.Position = UDim2.new((i - 1) / n, 2, 0, 6)
+			pintarAba(nome, b)
 		end
+		area.Position = UDim2.fromOffset(8, 54)
+		area.Size = UDim2.new(1, -16, 1, -112)
+		titulo.Visible = true
+		subtitulo.Visible = CFG.panelW >= 280
+		titulo.Size = UDim2.new(1, -150, 0, 22)
 	end
 	layout()
 	local abaInicial = CFG.ultimaAba
@@ -3485,7 +3525,7 @@ local function iniciar()
 		if CFG.raridadesCap[n] == nil then CFG.raridadesCap[n] = true end
 	end
 	apiUI = construirUI()
-	registrarNotificacao("Bazuca v3.3 carregado", "info")
+	registrarNotificacao("Bazuca v3.4 carregado", "info")
 	if not resolverRemotes() then
 		registrarNotificacao("Remotes Archery não encontrados (PlaceId correto?)", "erro")
 		return
