@@ -1,4 +1,4 @@
--- Luau | Bazuca para Animais v3.2 | PlaceId 105595312059255 (arquivo único)
+-- Luau | Bazuca para Animais v3.3 | PlaceId 105595312059255 (arquivo único)
 if not game:IsLoaded() then game.Loaded:Wait() end
 local CFG = {
 	tecla = "RightShift",
@@ -1610,7 +1610,7 @@ local function enfileirar(embed)
 	wh.fila[#wh.fila + 1] = { username = "Bazuca", embeds = { embed } }
 end
 local function rodape()
-	return { text = "Bazuca v3.2 · " .. tostring(lp.DisplayName or lp.Name) }
+	return { text = "Bazuca v3.3 · " .. tostring(lp.DisplayName or lp.Name) }
 end
 local SESSAO_ARQ = "BazucaSessao.json"
 local function gravarSessao()
@@ -2187,7 +2187,7 @@ local function construirUI()
 		Font = F_BLACK, Text = "Bazuca", TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left,
 		TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 14 }, header)
 	local subtitulo = criar("TextLabel", { Size = UDim2.new(1, -200, 0, 14), Position = UDim2.fromOffset(50, 28), BackgroundTransparency = 1,
-		Font = F_SEMI, Text = "v3.2", TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left,
+		Font = F_SEMI, Text = "segure aqui para mover", TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left,
 		TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 14 }, header)
 	local abrirMenuPrincipal, abrirBusca -- definidos depois dos menus
 	local acoesHeader = criar("Frame", { Size = UDim2.new(0, 0, 0, 26), AutomaticSize = Enum.AutomaticSize.X, AnchorPoint = Vector2.new(1, 0.5),
@@ -2322,15 +2322,15 @@ local function construirUI()
 	local function criarAba(nome)
 		abas[#abas + 1] = nome
 		local b = criar("TextButton", { Size = UDim2.fromOffset(0, 28), AutomaticSize = Enum.AutomaticSize.X, LayoutOrder = #abas,
-			Font = F_BOLD, Text = nome, TextSize = 13, ZIndex = 14, BorderSizePixel = 0, AutoButtonColor = false }, sidebar)
-		criar("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12) }, b)
+			Font = F_BOLD, Text = nome, TextSize = 12, ZIndex = 14, BorderSizePixel = 0, AutoButtonColor = false }, sidebar)
+		criar("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, b)
 		canto(b, 8)
 		botoesAba[nome] = b
 		abaTexto[nome] = nome
 		local sc = criar("ScrollingFrame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3,
 			CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, Visible = false, ZIndex = 14 }, area)
-		criar("UIListLayout", { Padding = UDim.new(0, 7), SortOrder = Enum.SortOrder.LayoutOrder }, sc)
-		criar("UIPadding", { PaddingRight = UDim.new(0, 5), PaddingBottom = UDim.new(0, 8) }, sc)
+		criar("UIListLayout", { Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder }, sc)
+		criar("UIPadding", { PaddingRight = UDim.new(0, 4), PaddingBottom = UDim.new(0, 36) }, sc)
 		local pg = { scroll = sc, fila = nil, ordem = 0, nome = nome }
 		paginas[nome] = pg
 		b.Activated:Connect(function() mostrar(nome) end)
@@ -2382,13 +2382,13 @@ local function construirUI()
 		local fundo = criar("TextButton", { Name = "MX_Modal", Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0),
 			BackgroundTransparency = 0.5, Text = "", AutoButtonColor = false, ZIndex = 200 }, gui)
 		modalAtual = fundo
-		local W, H = 310, 350
-		local s = math.clamp(math.min(escala.Scale, (v.X - 24) / W, (v.Y - 24) / H), 0.6, 1.3)
-		local caixa = criar("Frame", { Size = UDim2.fromOffset(W, H), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+		local topo = 72
+		local W = math.clamp(v.X - 28, 260, 380)
+		local H = math.clamp(v.Y - topo - 16, 200, 460)
+		local caixa = criar("Frame", { Size = UDim2.fromOffset(W, H), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(v.X * 0.5, topo),
 			BackgroundColor3 = TEMA.bg, BorderSizePixel = 0, Active = true, ZIndex = 201 }, fundo)
 		canto(caixa, 14)
 		criar("UIStroke", { Color = TEMA.stroke, Thickness = 1.6 }, caixa)
-		criar("UIScale", { Scale = s }, caixa)
 		local tituloLbl = criar("TextLabel", { Size = UDim2.new(1, -52, 0, 34), Position = UDim2.fromOffset(12, 0), BackgroundTransparency = 1, Text = c.titulo,
 			Font = F_BLACK, TextSize = 13, TextColor3 = TEMA.acc, TextXAlignment = Enum.TextXAlignment.Left,
 			TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 202 }, caixa)
@@ -2448,13 +2448,13 @@ local function construirUI()
 		local caixaFiltro
 		if c.filtro then
 			local linha = criar("Frame", { Size = UDim2.new(1, -24, 0, 30), Position = UDim2.fromOffset(12, yTopo), BackgroundTransparency = 1, ZIndex = 202 }, caixa)
-			caixaFiltro = criar("TextBox", { Size = UDim2.new(1, multi and -90 or 0, 1, 0), PlaceholderText = "🔍 " .. c.filtro, Text = "",
-				ClearTextOnFocus = false, Font = F_SEMI, TextSize = 12, TextColor3 = TEMA.txt, PlaceholderColor3 = TEMA.mut,
+			caixaFiltro = criar("TextBox", { Size = UDim2.new(1, multi and -122 or -34, 1, 0), PlaceholderText = "Buscar", Text = "",
+				ClearTextOnFocus = false, Font = F_SEMI, TextSize = 13, TextColor3 = TEMA.txt, PlaceholderColor3 = TEMA.mut,
 				BackgroundColor3 = TEMA.card, BorderSizePixel = 0, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 202 }, linha)
 			canto(caixaFiltro, 8)
-			criar("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 28) }, caixaFiltro)
-			local limpar = criar("TextButton", { Size = UDim2.fromOffset(24, 24), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -3, 0.5, 0),
-				Text = "X", Font = F_BOLD, TextSize = 11, BackgroundTransparency = 1, TextColor3 = TEMA.erro, ZIndex = 204 }, caixaFiltro)
+			criar("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 8) }, caixaFiltro)
+			local limpar = criar("TextButton", { Size = UDim2.fromOffset(28, 28), Position = UDim2.new(1, multi and -116 or -30, 0, 1),
+				Text = "×", Font = F_BOLD, TextSize = 16, BackgroundTransparency = 1, TextColor3 = TEMA.mut, ZIndex = 204 }, linha)
 			limpar.Activated:Connect(function() caixaFiltro.Text = "" end)
 			if multi then
 				chip = criar("TextButton", { Size = UDim2.fromOffset(84, 30), Position = UDim2.new(1, -84, 0, 0), Text = "Só marcadas", Font = F_BOLD,
@@ -2605,15 +2605,12 @@ local function construirUI()
 		local fechada = fechadoPadrao == true
 		if type(CFG.secoesFechadas) == "table" and CFG.secoesFechadas[chave] ~= nil then fechada = CFG.secoesFechadas[chave] == true end
 		pg.secAtual = nil
-		local pai = slot(pg, 30, true)
-		canto(pai, 8)
-		local barra = criar("Frame", { Size = UDim2.new(0, 3, 0.55, 0), Position = UDim2.new(0, 8, 0.22, 0), BorderSizePixel = 0, ZIndex = 16 }, pai)
-		canto(barra, 2)
+		local pai = slot(pg, 22, true)
 		local sec = { itens = {}, fechada = fechada }
-		local b = criar("TextButton", { Size = UDim2.new(1, -18, 1, 0), Position = UDim2.fromOffset(16, 0), BackgroundTransparency = 1, Font = F_BOLD, TextSize = 12,
+		local b = criar("TextButton", { Size = UDim2.new(1, -4, 1, 0), Position = UDim2.fromOffset(2, 0), BackgroundTransparency = 1, Font = F_BOLD, TextSize = 11,
 			TextXAlignment = Enum.TextXAlignment.Left, AutoButtonColor = false, ZIndex = 15 }, pai)
 		local function ref()
-			b.Text = (sec.fechada and "▸  " or "▾  ") .. texto
+			b.Text = (sec.fechada and "▸  " or "▾  ") .. string.upper(texto)
 			for _, f in ipairs(sec.itens) do f.Visible = not sec.fechada end
 		end
 		b.Activated:Connect(function()
@@ -2624,10 +2621,7 @@ local function construirUI()
 			mudou()
 		end)
 		ligar(function()
-			pai.BackgroundColor3 = TEMA.side
-			pai.BackgroundTransparency = 0.15
-			barra.BackgroundColor3 = TEMA.acc
-			b.TextColor3 = TEMA.txt
+			b.TextColor3 = TEMA.acc
 		end)
 		sec.ref = ref
 		ref()
@@ -2725,7 +2719,7 @@ local function construirUI()
 		canto(val, 6)
 		ligar(function()
 			card.BackgroundColor3 = TEMA.card; st.Color = TEMA.stroke; lbl.TextColor3 = TEMA.txt
-			val.BackgroundColor3 = TEMA.bgDeep; val.TextColor3 = TEMA.acc; val.Text = tostring(tbl[chave]) .. " v"
+			val.BackgroundColor3 = TEMA.bgDeep; val.TextColor3 = TEMA.acc; val.Text = tostring(tbl[chave]) .. "  ▾"
 		end)
 		card.Activated:Connect(function()
 			local itens = {}
@@ -2764,7 +2758,7 @@ local function construirUI()
 			for _ in pairs(setTbl) do n = n + 1 end
 			card.BackgroundColor3 = TEMA.card; st.Color = TEMA.stroke; lbl.TextColor3 = TEMA.txt
 			val.BackgroundColor3 = TEMA.bgDeep; val.TextColor3 = TEMA.acc
-			val.Text = (n == 0 and "Todas" or (n .. " marcada" .. (n > 1 and "s" or ""))) .. " v"
+			val.Text = (n == 0 and "Todas" or (n .. " marcada" .. (n > 1 and "s" or ""))) .. "  ▾"
 		end)
 		card.Activated:Connect(function()
 			local itens = itensEspecies(setTbl)
@@ -2821,7 +2815,7 @@ local function construirUI()
 		canto(val, 6)
 		ligar(function()
 			card.BackgroundColor3 = TEMA.card; st.Color = TEMA.stroke; lbl.TextColor3 = TEMA.txt
-			val.BackgroundColor3 = TEMA.bgDeep; val.TextColor3 = TEMA.acc; val.Text = getTexto() .. " v"
+			val.BackgroundColor3 = TEMA.bgDeep; val.TextColor3 = TEMA.acc; val.Text = getTexto() .. "  ▾"
 		end)
 		card.Activated:Connect(function()
 			abrirModal({ titulo = label, modo = "single", filtro = nil, itens = getItens(), aoEscolher = function(id)
@@ -3028,7 +3022,7 @@ local function construirUI()
 	seletorEspecies(pgEsp, "Espécies no ESP", CFG.espEspecies, espForcar)
 	gradeRaridades(pgEsp, CFG.raridadesEsp)
 	secao(pgCap, "Auto-Capture")
-	toggle(pgCap, "Ligado", CFG, "capLigado", function(on) cap.falhas = 0; cap.pausaAte = 0; if on then registrarNotificacao("Auto-Capture ligado", "info") end end)
+	toggle(pgCap, "Atirar sozinho", CFG, "capLigado", function(on) cap.falhas = 0; cap.pausaAte = 0; if on then registrarNotificacao("Auto-Capture ligado", "info") end end)
 	toggle(pgCap, "Ciclo caça + treino no cooldown", CFG, "cicloHibrido")
 	nota(pgCap, "Com o treino automático ligado: no cooldown longo vai ao dummy. Quando falta pouco tempo, volta sozinho para a linha de caça.")
 	nota(pgCap, "Automático: só alvos dentro do seu range e da barreira MAX RANGE (calculada pelo seu range), evitando os que estão saindo da lane. Fluxo: zona de caça → mira → captura → cooldown → RetryHunt (SHOOT AGAIN).")
@@ -3491,7 +3485,7 @@ local function iniciar()
 		if CFG.raridadesCap[n] == nil then CFG.raridadesCap[n] = true end
 	end
 	apiUI = construirUI()
-	registrarNotificacao("Bazuca v3.2 carregado", "info")
+	registrarNotificacao("Bazuca v3.3 carregado", "info")
 	if not resolverRemotes() then
 		registrarNotificacao("Remotes Archery não encontrados (PlaceId correto?)", "erro")
 		return
