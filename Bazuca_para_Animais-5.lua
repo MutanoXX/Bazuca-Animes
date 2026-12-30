@@ -1,4 +1,4 @@
--- Luau | Bazuca para Animais v3.1 | PlaceId 105595312059255 (arquivo único)
+-- Luau | Bazuca para Animais v3.2 | PlaceId 105595312059255 (arquivo único)
 if not game:IsLoaded() then game.Loaded:Wait() end
 local CFG = {
 	tecla = "RightShift",
@@ -298,11 +298,9 @@ local function lerMeta(m)
 end
 local function acessivel(info)
 	if CFG.rangeManual <= 0 and S.range == nil then info.semRange = true; return true end -- range ainda desconhecido
-	if info.minRange > rangeAtual() then return false end
-	local lz = limiteZ()
-	if lz and info.z < lz then return false end
+	if info.minRange > rangeAtual() + 0.01 then return false end
+	-- MinRange já cabe no range: a barreira em Z é só um palpite e não pode esconder esse animal
 	info.acessBase = true
-	if CFG.usarMarcador and barreira.z and info.pos.Z < barreira.z then return false end -- marcador "MAX RANGE" lido no mundo (posição real)
 	return true
 end
 local function predizerPosicao(info, dt)
@@ -316,8 +314,12 @@ end
 local function vaiSair(info, dt)
 	local tr = track[info.m]
 	if not tr then return false end
-	local px = info.pos.X + tr.v.X * dt
-	return px < info.left - 2 or px > info.right + 2
+	local vx = tr.v.X
+	if vx ~= vx or math.abs(vx) < 1 or math.abs(vx) > 80 then return false end
+	local margem = 16 -- a pista passa dos atributos Left/Right; só ignora quem está saindo de verdade
+	local px = info.pos.X + vx * math.max(dt or 0, 0)
+	if vx < 0 then return px < info.left - margem end
+	return px > info.right + margem
 end
 local function novaRaridade(n)
 	RARIDADES[#RARIDADES + 1] = n
@@ -821,6 +823,29 @@ local function escolherAlvoBase(semEspecie)
 	end
 	return melhor
 end
+local function motivoSemAlvo()
+	local total, area, esp, rangeN, saida = 0, 0, 0, 0, 0
+	local exemplo
+	local ignoraLista = CFG.capFallbackQualquer == true
+	for _, info in ipairs(alvosInfo) do
+		total = total + 1
+		local naArea = info.area >= CFG.capAreaMin and info.area <= CFG.capAreaMax
+		local daLista = especieOk(CFG.capEspecies, info.petId)
+		if not naArea then area = area + 1
+		elseif not ignoraLista and not daLista then esp = esp + 1
+		elseif not info.acess then rangeN = rangeN + 1; exemplo = exemplo or info
+		elseif CFG.capEvitarSaida and vaiSair(info, CFG.capMargemPredicao) then saida = saida + 1; exemplo = exemplo or info
+		end
+	end
+	if total == 0 then return "nenhum animal na arena" end
+	if rangeN > 0 then
+		return string.format("%s pede range %s (você tem %s)", exemplo.petId, abreviar(exemplo.minRange), abreviar(rangeAtual()))
+	end
+	if saida > 0 then return (exemplo and exemplo.petId or "o animal") .. " está na pista, esperando ele voltar" end
+	if esp > 0 and area == 0 then return "nenhuma espécie marcada está na pista agora" end
+	if area > 0 then return "os animais visíveis estão fora da área escolhida" end
+	return "sem alvo na área escolhida"
+end
 local function escolherAlvo()
 	local a = escolherAlvoBase(false)
 	if a or not CFG.capFallbackQualquer or next(CFG.capEspecies) == nil then return a end
@@ -1030,7 +1055,7 @@ local function iniciarAutoCapture()
 				if agora - cap.ultimoTiro < 0.5 then return end
 				local alvo = escolherAlvo()
 				if not alvo then
-					cap.estado = (S.range == nil and CFG.rangeManual <= 0) and "range desconhecido: escolha espécies ou defina o range" or "sem alvo acessível (veja o diagnóstico)"
+					cap.estado = motivoSemAlvo()
 					cap.ultimaAcao = "sem alvo acessível"
 					return
 				end
@@ -1585,7 +1610,7 @@ local function enfileirar(embed)
 	wh.fila[#wh.fila + 1] = { username = "Bazuca", embeds = { embed } }
 end
 local function rodape()
-	return { text = "Bazuca v3.1 · " .. tostring(lp.DisplayName or lp.Name) }
+	return { text = "Bazuca v3.2 · " .. tostring(lp.DisplayName or lp.Name) }
 end
 local SESSAO_ARQ = "BazucaSessao.json"
 local function gravarSessao()
@@ -2114,7 +2139,7 @@ local function construirUI()
 		local v = vp()
 		local visX = math.min(110, w * 0.4)
 		local visY = math.min(44 * escala.Scale, h)
-		return -(w - visX), v.X - visX, 0, v.Y - visY
+		return -(w - visX), v.X - visX, MINY, math.max(MINY, v.Y - visY)
 	end
 	local function posicionar(modo)
 		local v = vp()
@@ -2143,9 +2168,15 @@ local function construirUI()
 	end
 	posicionar("salvo")
 	conectar(gui:GetPropertyChangedSignal("AbsoluteSize"), function()
+		if arrasto then return end
 		caber()
 		layout()
-		posicionar("manter")
+		local p, v = main.AbsolutePosition, vp()
+		local w, h = CFG.panelW * escala.Scale, CFG.panelH * escala.Scale
+		local minX, maxX, minY, maxY = limitesPos(w, h)
+		if p.X < minX - 2 or p.X > maxX + 2 or p.Y < minY - 2 or p.Y > maxY + 2 then
+			posicionar("manter")
+		end
 	end)
 	local header = criar("Frame", { Size = UDim2.new(1, 0, 0, 50), BackgroundTransparency = 0.05, BorderSizePixel = 0, ZIndex = 13, Active = true }, main)
 	local logo = criar("TextLabel", { Size = UDim2.fromOffset(32, 32), Position = UDim2.new(0, 10, 0.5, -16), Text = "BZ",
@@ -2156,7 +2187,7 @@ local function construirUI()
 		Font = F_BLACK, Text = "Bazuca", TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left,
 		TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 14 }, header)
 	local subtitulo = criar("TextLabel", { Size = UDim2.new(1, -200, 0, 14), Position = UDim2.fromOffset(50, 28), BackgroundTransparency = 1,
-		Font = F_SEMI, Text = "v3.1", TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left,
+		Font = F_SEMI, Text = "v3.2", TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left,
 		TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 14 }, header)
 	local abrirMenuPrincipal, abrirBusca -- definidos depois dos menus
 	local acoesHeader = criar("Frame", { Size = UDim2.new(0, 0, 0, 26), AutomaticSize = Enum.AutomaticSize.X, AnchorPoint = Vector2.new(1, 0.5),
@@ -2195,27 +2226,41 @@ local function construirUI()
 	local arrasto
 	local function iniciarArrasto(i)
 		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-			arrasto = { ini = Vector2.new(i.Position.X, i.Position.Y), pos = main.AbsolutePosition }
+			arrasto = { ini = Vector2.new(i.Position.X, i.Position.Y), pos = main.AbsolutePosition, ok = false }
 		end
 	end
 	header.InputBegan:Connect(iniciarArrasto)
 	telemetria.InputBegan:Connect(iniciarArrasto)
 	conectar(UserInputService.InputChanged, function(i)
-		if arrasto and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
-			local v = vp()
-			local w, h = CFG.panelW * escala.Scale, CFG.panelH * escala.Scale
-			local minX, maxX, minY, maxY = limitesPos(w, h)
-			local nx = math.clamp(arrasto.pos.X + (i.Position.X - arrasto.ini.X), minX, maxX)
-			local ny = math.clamp(arrasto.pos.Y + (i.Position.Y - arrasto.ini.Y), minY, maxY)
-			main.Position = UDim2.fromScale(nx / v.X, ny / v.Y)
+		if not arrasto then return end
+		if i.UserInputType ~= Enum.UserInputType.MouseMovement and i.UserInputType ~= Enum.UserInputType.Touch then return end
+		local dedo = Vector2.new(i.Position.X, i.Position.Y)
+		local d = dedo - arrasto.ini
+		if not arrasto.ok then
+			if d.Magnitude < 14 then return end
+			if d.Magnitude > 90 then -- toque no celular às vezes manda a posição 0 e o painel pulava para o topo
+				arrasto.ini = dedo
+				arrasto.pos = main.AbsolutePosition
+				return
+			end
+			arrasto.ok = true
 		end
+		local v = vp()
+		local w, h = CFG.panelW * escala.Scale, CFG.panelH * escala.Scale
+		local minX, maxX, minY, maxY = limitesPos(w, h)
+		local nx = math.clamp(arrasto.pos.X + (dedo.X - arrasto.ini.X), minX, maxX)
+		local ny = math.clamp(arrasto.pos.Y + (dedo.Y - arrasto.ini.Y), minY, maxY)
+		main.Position = UDim2.fromScale(nx / v.X, ny / v.Y)
 	end)
 	conectar(UserInputService.InputEnded, function(i)
 		if arrasto and (i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch) then
+			local moveu = arrasto.ok
 			arrasto = nil
-			local v, p = vp(), main.AbsolutePosition
-			CFG.posX, CFG.posY = p.X / v.X, p.Y / v.Y
-			mudou()
+			if moveu then
+				local v, p = vp(), main.AbsolutePosition
+				CFG.posX, CFG.posY = p.X / v.X, p.Y / v.Y
+				mudou()
+			end
 		end
 	end)
 	local alca = criar("TextButton", { Size = UDim2.fromOffset(28, 28), Position = UDim2.new(1, -28, 1, -28), BackgroundTransparency = 1, Text = "◢",
@@ -2983,7 +3028,7 @@ local function construirUI()
 	seletorEspecies(pgEsp, "Espécies no ESP", CFG.espEspecies, espForcar)
 	gradeRaridades(pgEsp, CFG.raridadesEsp)
 	secao(pgCap, "Auto-Capture")
-	toggle(pgCap, "Auto-Capture ON/OFF", CFG, "capLigado", function(on) cap.falhas = 0; cap.pausaAte = 0; if on then registrarNotificacao("Auto-Capture ligado", "info") end end)
+	toggle(pgCap, "Ligado", CFG, "capLigado", function(on) cap.falhas = 0; cap.pausaAte = 0; if on then registrarNotificacao("Auto-Capture ligado", "info") end end)
 	toggle(pgCap, "Ciclo caça + treino no cooldown", CFG, "cicloHibrido")
 	nota(pgCap, "Com o treino automático ligado: no cooldown longo vai ao dummy. Quando falta pouco tempo, volta sozinho para a linha de caça.")
 	nota(pgCap, "Automático: só alvos dentro do seu range e da barreira MAX RANGE (calculada pelo seu range), evitando os que estão saindo da lane. Fluxo: zona de caça → mira → captura → cooldown → RetryHunt (SHOOT AGAIN).")
@@ -3346,8 +3391,8 @@ local function construirUI()
 				pcall(function() ping = math.floor(game:GetService("Stats").Network.ServerStatsItem["Data Ping"]:GetValue()) end)
 				local lz = limiteZ()
 				local cd = cooldownRestante()
-				telemetria.Text = string.format("FPS %d | Ping %dms | %s | CD %.0fs | caps %d | %s", fpsAtual, ping,
-					CFG.capLigado and "AUTO" or "manual", cd, cap.sessao, cap.estado)
+				telemetria.Text = string.format("FPS %d · %dms · %s · CD %.0fs · %s", fpsAtual, ping,
+					CFG.capLigado and "AUTO" or "manual", cd, cap.estado)
 				kCap.Text = tostring(cap.sessao)
 				kTaxa.Text = cap.tiros > 0 and string.format("%d/%d (%d%%)", cap.acertos, cap.tiros, math.floor(cap.acertos * 100 / cap.tiros)) or "0/0"
 				kRange.Text = abreviar(rangeAtual()) .. " / " .. (lz and tostring(math.floor(lz)) or "?")
@@ -3446,7 +3491,7 @@ local function iniciar()
 		if CFG.raridadesCap[n] == nil then CFG.raridadesCap[n] = true end
 	end
 	apiUI = construirUI()
-	registrarNotificacao("Bazuca v3.1 carregado", "info")
+	registrarNotificacao("Bazuca v3.2 carregado", "info")
 	if not resolverRemotes() then
 		registrarNotificacao("Remotes Archery não encontrados (PlaceId correto?)", "erro")
 		return
