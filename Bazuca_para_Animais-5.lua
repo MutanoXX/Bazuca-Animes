@@ -1,4 +1,4 @@
--- Luau | Bazuca para Animais v3.5 | PlaceId 105595312059255 (arquivo único)
+-- Luau | Bazuca para Animais v3.6 | PlaceId 105595312059255 (arquivo único)
 if not game:IsLoaded() then game.Loaded:Wait() end
 local CFG = {
 	tecla = "RightShift",
@@ -13,7 +13,9 @@ local CFG = {
 	treinoPararNaArea = false,
 	antiAfk = true, avisarEspecie = false, pausarAoMover = false, pausaMoverSeg = 4,
 	recompensaAuto = false, hopSemAlvo = false, hopMinutos = 3,
-	pararMutacao = false, pararTamanho = false, voar = false, voarVel = 70, atravessar = false,
+	pararMutacao = false, pararTamanho = false, voar = false, voarVel = 70, atravessar = false, velWalk = 16,
+	metaCoins = "off", metaRange = "off", revezar = false, minCaca = 10, minTreino = 10,
+	esconderPlayers = false, semNeblina = false, voltarSozinho = true, comprarArco = false,
 	cacaAuto = true, cacaModo = "Andar", cacaTimeout = 20,
 	cacaPonto = { x = -3.7415547370910646, y = 3, z = 2.9000000953674318 }, -- ponto de caça (depois da linha)
 	espAreaMin = 1, espAreaMax = 99, espDestacarProximo = true,
@@ -191,6 +193,34 @@ local function ehEspecial(mut)
 end
 local function ehTamanhoGrande(sz)
 	return TAM_GRANDE[string.lower(tostring(sz or ""))] == true
+end
+local qol = { baseCoins = nil, baseRange = nil, metaAvisou = false, fase = "caca", faseAte = 0, fogEnd = nil, arcoPausa = 0, arcoTrava = nil, arcoAviso = 0, velBase = setmetatable({}, { __mode = "k" }) }
+local META_COINS = { off = 0, ["100K"] = 1e5, ["500K"] = 5e5, ["1M"] = 1e6, ["5M"] = 5e6, ["10M"] = 1e7, ["50M"] = 5e7 }
+local META_RANGE = { off = 0, ["1K"] = 1e3, ["5K"] = 5e3, ["25K"] = 2.5e4, ["100K"] = 1e5, ["500K"] = 5e5 }
+local function checarMeta()
+	local coins = tonumber(S.coins)
+	local rg = rangeAtual()
+	if coins and coins > 0 and not qol.baseCoins then qol.baseCoins = coins end
+	if rg > 0 and not qol.baseRange then qol.baseRange = rg end
+	if qol.metaAvisou then return true end
+	local mc = META_COINS[tostring(CFG.metaCoins)] or 0
+	local mr = META_RANGE[tostring(CFG.metaRange)] or 0
+	if mc <= 0 and mr <= 0 then return false end
+	local motivo
+	if mc > 0 and qol.baseCoins and coins and (coins - qol.baseCoins) >= mc then
+		motivo = "coins +" .. abreviar(coins - qol.baseCoins)
+	end
+	if mr > 0 and qol.baseRange and (rg - qol.baseRange) >= mr then
+		motivo = (motivo and (motivo .. " · ") or "") .. "range +" .. abreviar(rg - qol.baseRange)
+	end
+	if not motivo then return false end
+	qol.metaAvisou = true
+	CFG.capLigado, CFG.treinoAuto, CFG.revezar = false, false, false
+	qol.faseAte = 0
+	pcall(UI.retema)
+	pcall(agendarSalvar)
+	registrarNotificacao("Meta da sessão atingida (" .. motivo .. "). Caça e treino desligados.", "ok")
+	return true
 end
 local gatilhoAnim -- definido mais adiante (pular animação de captura)
 local barreira = { z = nil, obj = nil, invalido = false, ultimaBusca = 0, fonte = nil, avisou = false, rej = {} }
@@ -1052,6 +1082,7 @@ local function iniciarAutoCapture()
 					cap.proximo = escolherAlvo() -- o ESP destaca este alvo
 				end
 				if not CFG.capLigado then cap.estado = "desligado"; return end
+				if checarMeta() then cap.estado = "meta da sessão"; return end
 				if cap.ocupado or not Request then return end
 				if CFG.capLimite > 0 and cap.sessao >= CFG.capLimite then
 					CFG.capLigado = false
@@ -1654,7 +1685,7 @@ local function enfileirar(embed)
 	wh.fila[#wh.fila + 1] = { username = "Bazuca", embeds = { embed } }
 end
 local function rodape()
-	return { text = "Bazuca v3.5 · " .. tostring(lp.DisplayName or lp.Name) }
+	return { text = "Bazuca v3.6 · " .. tostring(lp.DisplayName or lp.Name) }
 end
 local SESSAO_ARQ = "BazucaSessao.json"
 local function gravarSessao()
@@ -2018,6 +2049,7 @@ local function iniciarTreino()
 		while vivo do
 			task.wait(0.25)
 			pcall(function()
+				checarMeta()
 				local agora = os.clock()
 				local char = lp.Character
 				local root = char and char:FindFirstChild("HumanoidRootPart")
@@ -2288,6 +2320,177 @@ local function iniciarMovimento()
 		if vivo and (CFG.voar or CFG.atravessar or CFG.pausarAoMover) then aplicarMovimento() end
 	end)
 	if CFG.voar or CFG.atravessar or CFG.pausarAoMover then aplicarMovimento() end
+end
+local Lighting = game:GetService("Lighting")
+local function restaurarAmbiente()
+	local char = lp.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hum and qol.velBase[hum] then hum.WalkSpeed = qol.velBase[hum] end
+	pcall(function()
+		for _, p in ipairs(Players:GetPlayers()) do
+			local ch = p.Character
+			if p ~= lp and ch then
+				for _, d in ipairs(ch:GetDescendants()) do
+					if d:IsA("BasePart") or d:IsA("Decal") or d:IsA("Texture") then d.LocalTransparencyModifier = 0 end
+				end
+			end
+		end
+	end)
+	if qol.fogEnd ~= nil then
+		Lighting.FogEnd = qol.fogEnd
+		Lighting.FogStart = qol.fogStart or 0
+		local at = Lighting:FindFirstChildOfClass("Atmosphere")
+		if at and qol.dens ~= nil then at.Density = qol.dens; at.Haze = qol.haze or 0 end
+		qol.fogEnd = nil
+	end
+end
+local function aplicarJogadores()
+	for _, p in ipairs(Players:GetPlayers()) do
+		local ch = p.Character
+		if p ~= lp and ch then
+			for _, d in ipairs(ch:GetDescendants()) do
+				if d:IsA("BasePart") or d:IsA("Decal") or d:IsA("Texture") then
+					d.LocalTransparencyModifier = CFG.esconderPlayers and 1 or 0
+				end
+			end
+		end
+	end
+end
+local function aplicarNeblina()
+	local at = Lighting:FindFirstChildOfClass("Atmosphere")
+	if CFG.semNeblina then
+		if qol.fogEnd == nil then
+			qol.fogEnd = Lighting.FogEnd
+			qol.fogStart = Lighting.FogStart
+			if at then qol.dens, qol.haze = at.Density, at.Haze end
+		end
+		Lighting.FogStart = 1e6
+		Lighting.FogEnd = 1e6
+		if at then at.Density = 0; at.Haze = 0 end
+	elseif qol.fogEnd ~= nil then
+		Lighting.FogEnd = qol.fogEnd
+		Lighting.FogStart = qol.fogStart or 0
+		if at and qol.dens ~= nil then at.Density = qol.dens; at.Haze = qol.haze or 0 end
+		qol.fogEnd = nil
+	end
+end
+local function aplicarVelocidade()
+	if CFG.voar then return end
+	local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
+	if not hum then return end
+	local quer = math.floor(tonumber(CFG.velWalk) or 16)
+	if quer <= 16 then
+		local base = qol.velBase[hum]
+		if base and math.abs(hum.WalkSpeed - base) > 0.1 then hum.WalkSpeed = base end
+		return
+	end
+	if not qol.velBase[hum] then qol.velBase[hum] = (hum.WalkSpeed > 0 and hum.WalkSpeed < quer) and hum.WalkSpeed or 16 end
+	if math.abs(hum.WalkSpeed - quer) > 0.1 then hum.WalkSpeed = quer end
+end
+local function proximoArco()
+	local bestId, bestS = nil, -1
+	for id, v in pairs(S.bowsOwned or {}) do
+		if v then
+			local s = pontuacaoArco(id)
+			if s > bestS then bestId, bestS = tostring(id), s end
+		end
+	end
+	local n = bestId and string.match(bestId, "^exp_bow_(%d+)$")
+	if n then return string.format("exp_bow_%d", tonumber(n) + 1) end
+	n = bestId and string.match(bestId, "^bow_(%d+)$")
+	if n then return string.format("bow_%02d", tonumber(n) + 1) end
+	if not (S.bowsOwned and S.bowsOwned.bow_01) then return "bow_01" end
+	return nil
+end
+local function tentarComprarArco()
+	if not CFG.comprarArco or not Request then return end
+	if os.clock() < qol.arcoPausa then return end
+	local id = proximoArco()
+	if not id or (S.bowsOwned and S.bowsOwned[id]) or qol.arcoTrava == id then return end
+	local ok, res = invocar("BuyBow", { id = id })
+	local msg = string.lower(ok and msgDe(res) or tostring(res))
+	if ok and type(res) == "table" and res.ok == true then
+		mesclarEstado(res.state)
+		if S.bowsOwned and S.bowsOwned[id] then
+			qol.arcoTrava = nil
+			qol.arcoPausa = os.clock() + 8
+			registrarNotificacao("Arco comprado: " .. id, "ok")
+			return
+		end
+	end
+	if string.find(msg, "invalid", 1, true) or string.find(msg, "unknown", 1, true) or string.find(msg, "exist", 1, true) or string.find(msg, "not found", 1, true) then
+		qol.arcoTrava = id
+		registrarNotificacao("Não existe arco depois de " .. id .. ". Compra automática parou nessa linha.", "info")
+		return
+	end
+	qol.arcoPausa = os.clock() + 30
+	if os.clock() >= qol.arcoAviso then
+		qol.arcoAviso = os.clock() + 180
+		registrarNotificacao("Próximo arco (" .. id .. ") ainda não disponível.", "info")
+	end
+end
+local function iniciarExtras()
+	conectar(lp.CharacterAdded, function()
+		task.wait(0.3)
+		aplicarVelocidade()
+	end)
+	pcall(function()
+		local overlay = game:GetService("CoreGui"):WaitForChild("RobloxPromptGui", 8):WaitForChild("promptOverlay", 8)
+		conectar(overlay.ChildAdded, function(c)
+			if c.Name ~= "ErrorPrompt" or not vivo or not CFG.voltarSozinho then return end
+			if os.clock() < (qol.voltaEm or 0) then return end
+			qol.voltaEm = os.clock() + 25
+			registrarNotificacao("O jogo caiu. Entrando de novo...", "aviso")
+			task.wait(1.2)
+			if vivo and CFG.voltarSozinho then
+				pcall(function() game:GetService("TeleportService"):Teleport(game.PlaceId, lp) end)
+			end
+		end)
+	end)
+	task.spawn(function()
+		while vivo do
+			task.wait(1)
+			pcall(function()
+				if CFG.revezar and not qol.metaAvisou then
+					local agora = os.clock()
+					if qol.faseAte <= 0 then
+						qol.fase = "caca"
+						qol.faseAte = agora + math.max(1, tonumber(CFG.minCaca) or 10) * 60
+						CFG.capLigado, CFG.treinoAuto = true, false
+						pcall(UI.retema)
+						registrarNotificacao("Revezamento: caçando por " .. math.floor(CFG.minCaca) .. " min", "info")
+					elseif agora >= qol.faseAte then
+						if qol.fase == "caca" then
+							qol.fase = "treino"
+							qol.faseAte = agora + math.max(1, tonumber(CFG.minTreino) or 10) * 60
+							CFG.capLigado, CFG.treinoAuto = false, true
+							treino.forcarIr = true
+							registrarNotificacao("Revezamento: treinando por " .. math.floor(CFG.minTreino) .. " min", "info")
+						else
+							qol.fase = "caca"
+							qol.faseAte = agora + math.max(1, tonumber(CFG.minCaca) or 10) * 60
+							CFG.capLigado, CFG.treinoAuto = true, false
+							registrarNotificacao("Revezamento: caçando por " .. math.floor(CFG.minCaca) .. " min", "info")
+						end
+						pcall(UI.retema)
+					end
+				elseif not CFG.revezar then
+					qol.faseAte = 0
+				end
+				tentarComprarArco()
+				if CFG.esconderPlayers or qol.jogadoresLimpos then
+					aplicarJogadores()
+					qol.jogadoresLimpos = CFG.esconderPlayers
+				end
+				aplicarNeblina()
+			end)
+		end
+	end)
+	conectar(RunService.Heartbeat, function()
+		if not vivo then return end
+		aplicarVelocidade()
+		if CFG.semNeblina then aplicarNeblina() end
+	end)
 end
 local THEMES = {
 	Ametista = { bg = Color3.fromRGB(13, 16, 22), bgDeep = Color3.fromRGB(8, 10, 14), side = Color3.fromRGB(22, 27, 36),
@@ -3257,7 +3460,8 @@ local function construirUI()
 	end)
 	local function panico()
 		CFG.espLigado, CFG.capLigado, CFG.qolAutoArco, CFG.espTracer, CFG.capIgnorarLimite = false, false, false, false, false
-		CFG.espMeusPets, CFG.voar, CFG.atravessar = false, false, false
+		CFG.espMeusPets, CFG.voar, CFG.atravessar, CFG.revezar, CFG.comprarArco = false, false, false, false, false
+		CFG.velWalk = 16
 		retema()
 		espForcar()
 		pcall(pararMovimento)
@@ -3271,6 +3475,7 @@ local function construirUI()
 		registrarNotificacao(on and "Voo ligado: o analógico segue a câmera" or "Voo desligado", "info")
 	end)
 	slider(pgInicio, "Velocidade do voo", CFG, "voarVel", 20, 180, 10, function(v) return math.floor(v) .. " studs/s" end)
+	slider(pgInicio, "Velocidade ao andar", CFG, "velWalk", 16, 120, 4, function(v) return v <= 16 and "normal" or (math.floor(v) .. "") end)
 	toggle(pgInicio, "Atravessar parede", CFG, "atravessar", function(on)
 		aplicarMovimento()
 		registrarNotificacao(on and "Paredes liberadas. O chão continua sólido." or "Colisão de parede normal", "info")
@@ -3384,6 +3589,10 @@ local function construirUI()
 	toggle(pgCap, "Trocar de servidor sem alvo", CFG, "hopSemAlvo")
 	slider(pgCap, "Minutos sem alvo para trocar", CFG, "hopMinutos", 1, 15, 1, function(v) return math.floor(v) .. " min" end)
 	nota(pgCap, "Mutação e tamanho só são conhecidos depois do tiro. Tamanho grande: Large, Huge, Giant e parecidos. A troca de servidor usa a área e as espécies que você marcou.")
+	secao(pgCap, "Meta da sessão", true)
+	ciclo(pgCap, "Parar após ganhar coins", CFG, "metaCoins", { "off", "100K", "500K", "1M", "5M", "10M", "50M" }, function() qol.metaAvisou = false end)
+	ciclo(pgCap, "Parar após ganhar range", CFG, "metaRange", { "off", "1K", "5K", "25K", "100K", "500K" }, function() qol.metaAvisou = false end)
+	nota(pgCap, "O ganho conta a partir do momento em que o script abriu, não do total da conta. Ao bater a meta, caça, treino e revezamento desligam. O limite de capturas continua em Ritmo e segurança.")
 	secao(pgCap, "Ritmo e segurança", true)
 	slider(pgCap, "Delay extra após o cooldown", CFG, "capDelayExtra", 0, 5, 0.1, function(v) return string.format("%.1f s", v) end)
 	slider(pgCap, "Parar após N capturas (0 = nunca)", CFG, "capLimite", 0, 500, 5, function(v) return v == 0 and "nunca" or tostring(math.floor(v)) end)
@@ -3411,6 +3620,14 @@ local function construirUI()
 	slider(pgTreino, "Voltar ao treino após ficar fora", CFG, "treinoVoltarApos", 1, 60, 1, function(v) return math.floor(v) .. " s" end)
 	acao(pgTreino, "Ir ao treino agora", function() task.spawn(function() irAoTreino(true) end) end)
 	acao(pgTreino, "Calibrar: estou no círculo agora", calibrarTreino)
+	secao(pgTreino, "Revezar caça e treino")
+	toggle(pgTreino, "Revezar sozinho", CFG, "revezar", function(on)
+		qol.faseAte = 0
+		registrarNotificacao(on and "Revezamento ligado: começa pela caça" or "Revezamento desligado", "info")
+	end)
+	slider(pgTreino, "Minutos caçando", CFG, "minCaca", 1, 60, 1, function(v) return math.floor(v) .. " min" end)
+	slider(pgTreino, "Minutos treinando", CFG, "minTreino", 1, 60, 1, function(v) return math.floor(v) .. " min" end)
+	nota(pgTreino, "Na caça o treino desliga. No treino a caça desliga e o personagem vai ao dummy. Não use junto com o ciclo do cooldown se quiser os minutos certinhos.")
 	secao(pgTreino, "Boost do dedo")
 	toggle(pgTreino, "Clicar sozinho no dedo", CFG, "treinoDedo")
 	slider(pgTreino, "Atraso antes de clicar", CFG, "dedoAtraso", 0, 2, 0.1, function(v) return string.format("%.1f s", v) end)
@@ -3424,6 +3641,8 @@ local function construirUI()
 	local trackerInfo = infoCard(pgTreino, "Treino: aguardando...")
 	secao(pgQol, "Arco")
 	toggle(pgQol, "Auto-equipar melhor arco", CFG, "qolAutoArco")
+	toggle(pgQol, "Comprar o próximo arco", CFG, "comprarArco")
+	nota(pgQol, "Tenta o arco numerado seguinte ao seu melhor. Se faltar dinheiro ou range, espera e tenta de novo. Não inventa preço.")
 	acao(pgQol, "Equipar melhor agora", function()
 		local b = melhorArco()
 		if b then equiparArco(b) else registrarNotificacao("Nenhum arco bow_NN encontrado", "erro") end
@@ -3486,6 +3705,10 @@ local function construirUI()
 	secao(pgCfg, "Desempenho", true)
 	slider(pgCfg, "Limite de FPS (0 = sem limite)", CFG, "fpsLimit", 0, 240, 10, function(v) return v == 0 and "sem limite" or tostring(math.floor(v)) end)
 	toggle(pgCfg, "Modo performance (ESP 10 Hz)", CFG, "perf")
+	toggle(pgCfg, "Esconder outros jogadores", CFG, "esconderPlayers", function() qol.jogadoresLimpos = true end)
+	toggle(pgCfg, "Tirar neblina", CFG, "semNeblina")
+	toggle(pgCfg, "Voltar sozinho se cair", CFG, "voltarSozinho")
+	nota(pgCfg, "Esconder e neblina são só na sua tela. Se o Roblox mostrar a tela de erro, o script entra de novo no jogo.")
 	secao(pgCfg, "Discord (webhook)")
 	toggle(pgCfg, "Enviar notificações ao Discord", CFG, "webhookAtivo")
 	campoTexto(pgCfg, "Link do webhook", CFG, "webhookUrl", "https://discord.com/api/webhooks/...")
@@ -3792,7 +4015,7 @@ local function iniciar()
 		if CFG.raridadesCap[n] == nil then CFG.raridadesCap[n] = true end
 	end
 	apiUI = construirUI()
-	registrarNotificacao("Bazuca v3.5 carregado", "info")
+	registrarNotificacao("Bazuca v3.6 carregado", "info")
 	if not resolverRemotes() then
 		registrarNotificacao("Remotes Archery não encontrados (PlaceId correto?)", "erro")
 		return
@@ -3825,6 +4048,7 @@ local function iniciar()
 	iniciarAntiAfk()
 	iniciarRecompensa()
 	iniciarMovimento()
+	iniciarExtras()
 end
 local function fechar()
 	if not vivo then return end
@@ -3832,6 +4056,7 @@ local function fechar()
 	CFG.capLigado = false
 	pcall(pararMovimento)
 	for _, c in ipairs(conexoes) do pcall(function() c:Disconnect() end) end
+	pcall(restaurarAmbiente)
 	pcall(limparESP)
 	pcall(function() if espRaiz then espRaiz:Destroy() end end)
 	pcall(function() if tracerGui then tracerGui:Destroy() end end)
