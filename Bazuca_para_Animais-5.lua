@@ -1,4 +1,4 @@
--- Luau | Bazuca para Animais v3.4 | PlaceId 105595312059255 (arquivo único)
+-- Luau | Bazuca para Animais v3.5 | PlaceId 105595312059255 (arquivo único)
 if not game:IsLoaded() then game.Loaded:Wait() end
 local CFG = {
 	tecla = "RightShift",
@@ -11,6 +11,9 @@ local CFG = {
 	capPrioridade = "Raridade", capLimite = 0, capAreaMin = 1, capAreaMax = 99,
 	cicloHibrido = false, capSoFaltantes = false, capMaxPorEspecie = 0, capOrdemEspecie = {},
 	treinoPararNaArea = false,
+	antiAfk = true, avisarEspecie = false, pausarAoMover = false, pausaMoverSeg = 4,
+	recompensaAuto = false, hopSemAlvo = false, hopMinutos = 3,
+	pararMutacao = false, pararTamanho = false, voar = false, voarVel = 70, atravessar = false,
 	cacaAuto = true, cacaModo = "Andar", cacaTimeout = 20,
 	cacaPonto = { x = -3.7415547370910646, y = 3, z = 2.9000000953674318 }, -- ponto de caça (depois da linha)
 	espAreaMin = 1, espAreaMax = 99, espDestacarProximo = true,
@@ -180,6 +183,15 @@ local cap = { tiros = 0, acertos = 0, sessao = 0, historico = {}, ultimaAcao = "
 	bloq = {}, aiming = false, ultimoUid = nil, ultimoTiro = 0, falhas = 0, avisoAim = 0,
 	estado = "parado", pausaAte = 0, avisoCaca = 0, proximo = nil, tProx = 0,
 	placarMut = {}, placarSize = {}, placarRar = {} }
+local movScriptAte = 0
+local TAM_GRANDE = { large = true, big = true, huge = true, giant = true, titan = true, massive = true, colossal = true, mega = true, enormous = true, xl = true }
+local function ehEspecial(mut)
+	local s = string.lower(tostring(mut or ""))
+	return s ~= "" and s ~= "?" and s ~= "normal" and s ~= "none" and s ~= "nil"
+end
+local function ehTamanhoGrande(sz)
+	return TAM_GRANDE[string.lower(tostring(sz or ""))] == true
+end
 local gatilhoAnim -- definido mais adiante (pular animação de captura)
 local barreira = { z = nil, obj = nil, invalido = false, ultimaBusca = 0, fonte = nil, avisou = false, rej = {} }
 local function limiteCalculado(range)
@@ -875,6 +887,7 @@ local function irAteCaca(forcar)
 	if not (hum and root) then return false end
 	local alvo = Vector3.new(p.x, p.y, p.z)
 	cap.estado = "indo à zona de caça"
+	movScriptAte = os.clock() + (tonumber(CFG.cacaTimeout) or 20) + 1
 	if CFG.cacaModo == "Teleporte" then
 		root.CFrame = CFrame.new(alvo)
 		task.wait(0.4)
@@ -883,7 +896,8 @@ local function irAteCaca(forcar)
 	local t0 = os.clock()
 	while vivo and (forcar or CFG.capLigado) and os.clock() - t0 < CFG.cacaTimeout do
 		local dx, dz = root.Position.X - alvo.X, root.Position.Z - alvo.Z
-		if math.sqrt(dx * dx + dz * dz) <= 4 then return true end
+		if math.sqrt(dx * dx + dz * dz) <= 4 then movScriptAte = os.clock() + 0.8; return true end
+		movScriptAte = os.clock() + 1.2
 		hum:MoveTo(alvo)
 		task.wait(0.4)
 	end
@@ -984,6 +998,16 @@ local function executarFluxo(alvo)
 		cap.ultimaAcao = "capturou " .. h.petId
 		evento("capturas")
 		wh.ultimaCaptura = h.petId .. " [" .. h.rarity .. "] " .. h.mut .. " " .. h.size
+		local motivoParar
+		if CFG.pararMutacao and ehEspecial(h.mut) then motivoParar = "mutação " .. tostring(h.mut) end
+		if CFG.pararTamanho and ehTamanhoGrande(h.size) then
+			motivoParar = (motivoParar and (motivoParar .. " · ") or "") .. "tamanho " .. tostring(h.size)
+		end
+		if motivoParar then
+			CFG.capLigado = false
+			pcall(UI.retema)
+			registrarNotificacao("Auto-Capture parado: " .. motivoParar .. " (" .. h.petId .. ")", "ok")
+		end
 		return "ok"
 	end
 	if precisaCacar(extra) then
@@ -1052,13 +1076,30 @@ local function iniciarAutoCapture()
 				if not cap.livreDesde then cap.livreDesde = agora end
 				if agora - cap.livreDesde < CFG.capDelayExtra then cap.estado = "delay extra"; return end
 				if agora < cap.pausaAte then return end
+				if agora < (cap.pausaJogador or 0) then
+					cap.estado = string.format("você mexeu · %.0fs", cap.pausaJogador - agora)
+					return
+				end
 				if agora - cap.ultimoTiro < 0.5 then return end
 				local alvo = escolherAlvo()
 				if not alvo then
 					cap.estado = motivoSemAlvo()
 					cap.ultimaAcao = "sem alvo acessível"
+					if CFG.hopSemAlvo then
+						cap.semAlvoDesde = cap.semAlvoDesde or agora
+						local falta = CFG.hopMinutos * 60 - (agora - cap.semAlvoDesde)
+						if falta <= 0 and agora >= (cap.hopEm or 0) then
+							cap.hopEm = agora + 45
+							cap.semAlvoDesde = agora
+							registrarNotificacao("Sem alvo na área há " .. math.floor(CFG.hopMinutos) .. " min. Trocando de servidor.", "info")
+							pcall(function() game:GetService("TeleportService"):Teleport(game.PlaceId, lp) end)
+						elseif falta > 0 then
+							cap.estado = string.format("%s · servidor em %.0fs", cap.estado, falta)
+						end
+					end
 					return
 				end
+				cap.semAlvoDesde = nil
 				cap.ocupado = true
 				local ok2, res = pcall(executarFluxo, alvo)
 				cap.ocupado = false
@@ -1178,6 +1219,7 @@ local function irAoTreino(forcar)
 	treino.alvo = alvo
 	treino.estado = "indo ao treino"
 	evento("idas")
+	movScriptAte = os.clock() + 16
 	if CFG.treinoModo == "Teleporte" then
 		root.CFrame = CFrame.lookAt(alvo, alvo + Vector3.new(0, 0, -1)) -- de frente para o dummy
 		root.AssemblyLinearVelocity = Vector3.zero
@@ -1191,8 +1233,10 @@ local function irAoTreino(forcar)
 		if not r then return false end
 		if (Vector3.new(r.Position.X, 0, r.Position.Z) - Vector3.new(alvo.X, 0, alvo.Z)).Magnitude < 3 then
 			treino.estado = "no treino"
+			movScriptAte = os.clock() + 0.8
 			return true
 		end
+		movScriptAte = os.clock() + 1.2
 		hum:MoveTo(alvo)
 		task.wait(0.3)
 	end
@@ -1610,7 +1654,7 @@ local function enfileirar(embed)
 	wh.fila[#wh.fila + 1] = { username = "Bazuca", embeds = { embed } }
 end
 local function rodape()
-	return { text = "Bazuca v3.4 · " .. tostring(lp.DisplayName or lp.Name) }
+	return { text = "Bazuca v3.5 · " .. tostring(lp.DisplayName or lp.Name) }
 end
 local SESSAO_ARQ = "BazucaSessao.json"
 local function gravarSessao()
@@ -2060,6 +2104,190 @@ local function iniciarQoL()
 			end)
 		end
 	end)
+end
+local vistosEsp = {}
+local function vigiarEspecies()
+	if not CFG.avisarEspecie or next(CFG.capEspecies) == nil then return end
+	local agora = {}
+	for _, info in ipairs(alvosInfo) do
+		if especieOk(CFG.capEspecies, info.petId) and info.area >= CFG.capAreaMin and info.area <= CFG.capAreaMax then
+			agora[info.m] = info
+		end
+	end
+	for m, info in pairs(agora) do
+		if not vistosEsp[m] then
+			vistosEsp[m] = true
+			registrarNotificacao(info.petId .. " passou na área " .. tostring(info.area), "info")
+		end
+	end
+	for m in pairs(vistosEsp) do if not agora[m] then vistosEsp[m] = nil end end
+end
+local function iniciarAntiAfk()
+	conectar(lp.Idled, function()
+		if not CFG.antiAfk then return end
+		pcall(function()
+			local vu = game:GetService("VirtualUser")
+			vu:CaptureController()
+			vu:ClickButton2(Vector2.new())
+		end)
+	end)
+end
+local PALAVRAS_RECOMPENSA = { "claim", "collect", "resgatar", "coletar", "recompensa" }
+local function iniciarRecompensa()
+	local gasto, ultimo = {}, 0
+	task.spawn(function()
+		while vivo do
+			task.wait(1.2)
+			pcall(function()
+				if not CFG.recompensaAuto then return end
+				local agora = os.clock()
+				if agora - ultimo < 6 then return end
+				local atuais = {}
+				for _, d in ipairs(playerGui:GetDescendants()) do
+					if candidatoClicavel(d) and visivelDeVerdade(d) and not ehNosso(d) then
+						local s = d.AbsoluteSize
+						if s.X >= 40 and s.Y >= 24 and s.X <= 420 and s.Y <= 160 then
+							local nome = string.lower(d.Name .. " " .. (d:IsA("TextButton") and d.Text or ""))
+							for _, x in ipairs(d:GetDescendants()) do
+								if x:IsA("TextLabel") or x:IsA("TextButton") then nome = nome .. " " .. string.lower(x.Text or "") end
+							end
+							for _, p in ipairs(PALAVRAS_RECOMPENSA) do
+								if string.find(nome, p, 1, true) then atuais[d] = true; break end
+							end
+						end
+					end
+				end
+				for d in pairs(gasto) do if not atuais[d] then gasto[d] = nil end end
+				for d in pairs(atuais) do
+					if not gasto[d] then
+						gasto[d] = true
+						ultimo = agora
+						clicarGui(d)
+						task.wait(0.2)
+						if d.Parent and visivelDeVerdade(d) then clicarPorToque(d) end
+						registrarNotificacao("Recompensa: botão apertado (" .. d.Name .. ")", "ok")
+						return
+					end
+				end
+			end)
+		end
+	end)
+end
+local voo = { con = nil, segurando = {} }
+local function soltarParedes()
+	for p, orig in pairs(voo.segurando) do
+		pcall(function() if p.Parent then p.CanCollide = orig end end)
+		voo.segurando[p] = nil
+	end
+end
+local function pararMovimento()
+	if voo.con then pcall(function() voo.con:Disconnect() end); voo.con = nil end
+	soltarParedes()
+	local char = lp.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if root then
+		local lv = root:FindFirstChild("BZ_Voo")
+		if lv then lv:Destroy() end
+		pcall(function() root.AssemblyLinearVelocity = Vector3.zero end)
+	end
+	if hum then hum.PlatformStand = false end
+end
+local function aplicarMovimento()
+	pararMovimento()
+	if not (CFG.voar or CFG.atravessar) then return end
+	local char = lp.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if not (hum and root) then return end
+	local lv
+	if CFG.voar then
+		hum.PlatformStand = true
+		local att = root:FindFirstChild("RootAttachment")
+		if not att then
+			att = Instance.new("Attachment")
+			att.Name = "BZ_Att"
+			att.Parent = root
+		end
+		lv = Instance.new("LinearVelocity")
+		lv.Name = "BZ_Voo"
+		lv.Attachment0 = att
+		lv.MaxForce = 1e6
+		lv.VectorVelocity = Vector3.zero
+		lv.RelativeTo = Enum.ActuatorRelativeTo.World
+		lv.Parent = root
+	end
+	voo.con = RunService.Heartbeat:Connect(function()
+		if not vivo then return end
+		char = lp.Character
+		hum = char and char:FindFirstChildOfClass("Humanoid")
+		root = char and char:FindFirstChild("HumanoidRootPart")
+		if not (hum and root) then return end
+		if CFG.pausarAoMover and os.clock() > movScriptAte and hum.MoveDirection.Magnitude > 0.2 and not CFG.voar then
+			cap.pausaJogador = os.clock() + math.max(1, tonumber(CFG.pausaMoverSeg) or 4)
+		end
+		if CFG.voar and lv and lv.Parent then
+			local cam = Workspace.CurrentCamera
+			local md = hum.MoveDirection
+			local speed = math.clamp(tonumber(CFG.voarVel) or 70, 10, 200)
+			local vel = Vector3.zero
+			if cam and md.Magnitude > 0.05 then
+				local look, right = cam.CFrame.LookVector, cam.CFrame.RightVector
+				local flatL, flatR = Vector3.new(look.X, 0, look.Z), Vector3.new(right.X, 0, right.Z)
+				flatL = flatL.Magnitude > 0.05 and flatL.Unit or Vector3.new(0, 0, -1)
+				flatR = flatR.Magnitude > 0.05 and flatR.Unit or Vector3.new(1, 0, 0)
+				local dir = look * md:Dot(flatL) + right * md:Dot(flatR)
+				if dir.Magnitude > 0.05 then vel = dir.Unit * speed * math.clamp(md.Magnitude, 0, 1) end
+			end
+			local params = RaycastParams.new()
+			params.FilterType = Enum.RaycastFilterType.Exclude
+			params.FilterDescendantsInstances = { char }
+			local chao = Workspace:Raycast(root.Position, Vector3.new(0, -6, 0), params)
+			if chao and vel.Y < 0 and chao.Distance < 3.2 then vel = Vector3.new(vel.X, 0, vel.Z) end
+			lv.VectorVelocity = vel
+		elseif hum.PlatformStand and not CFG.voar then
+			hum.PlatformStand = false
+		end
+		if not CFG.atravessar then soltarParedes(); return end
+		local op = OverlapParams.new()
+		op.FilterType = Enum.RaycastFilterType.Exclude
+		op.FilterDescendantsInstances = { char }
+		local okP, partes = pcall(function() return Workspace:GetPartBoundsInBox(root.CFrame, Vector3.new(5, 6, 5), op) end)
+		if not okP or not partes then return end
+		local rp = RaycastParams.new()
+		rp.FilterType = Enum.RaycastFilterType.Exclude
+		rp.FilterDescendantsInstances = { char }
+		local chaoHit = Workspace:Raycast(root.Position, Vector3.new(0, -8, 0), rp)
+		local chaoP = chaoHit and chaoHit.Instance
+		local manter = {}
+		for _, p in ipairs(partes) do
+			if p:IsA("BasePart") and p ~= chaoP and not p:IsDescendantOf(char) then
+				local dir = p.Position - root.Position
+				if dir.Magnitude > 0.3 and dir.Magnitude < 10 and p.Position.Y > root.Position.Y - 2.2 then
+					local hit = Workspace:Raycast(root.Position, dir.Unit * math.min(dir.Magnitude + 0.5, 8), rp)
+					if hit and hit.Instance == p and math.abs(hit.Normal.Y) < 0.5 then
+						if voo.segurando[p] == nil then voo.segurando[p] = p.CanCollide end
+						p.CanCollide = false
+						manter[p] = true
+					end
+				end
+			end
+		end
+		for p, orig in pairs(voo.segurando) do
+			if not manter[p] then
+				pcall(function() if p.Parent then p.CanCollide = orig end end)
+				voo.segurando[p] = nil
+			end
+		end
+	end)
+	conexoes[#conexoes + 1] = voo.con
+end
+local function iniciarMovimento()
+	conectar(lp.CharacterAdded, function()
+		task.wait(0.4)
+		if vivo and (CFG.voar or CFG.atravessar or CFG.pausarAoMover) then aplicarMovimento() end
+	end)
+	if CFG.voar or CFG.atravessar or CFG.pausarAoMover then aplicarMovimento() end
 end
 local THEMES = {
 	Ametista = { bg = Color3.fromRGB(13, 16, 22), bgDeep = Color3.fromRGB(8, 10, 14), side = Color3.fromRGB(22, 27, 36),
@@ -2785,13 +3013,17 @@ local function construirUI()
 		achatar(pg, card, st)
 		registrar(card, label, pg)
 	end
-	local function itensAreas(atual)
+	local function itensAreas(atual, modo)
 		local mundo = S.mundoAtual or 1
 		local maxA = 20
 		for _, inf in ipairs(alvosInfo or {}) do if inf.mundo == mundo and inf.area > maxA then maxA = inf.area end end
 		local arr = {}
+		if modo == "max" then
+			arr[#arr + 1] = { id = 99, texto = "Sem limite", sub = "qualquer área", marcado = atual >= 99 }
+		end
 		for a = 1, maxA do
-			arr[#arr + 1] = { id = a, texto = nomeArea(mundo, a), sub = a == 1 and "todas as áreas" or ("de " .. a .. " em diante"), marcado = math.floor(atual) == a }
+			local sub = (modo == "max") and ("até a área " .. a) or (a == 1 and "todas as áreas" or ("de " .. a .. " em diante"))
+			arr[#arr + 1] = { id = a, texto = nomeArea(mundo, a), sub = sub, marcado = math.floor(atual) == a }
 		end
 		return arr
 	end
@@ -3025,13 +3257,25 @@ local function construirUI()
 	end)
 	local function panico()
 		CFG.espLigado, CFG.capLigado, CFG.qolAutoArco, CFG.espTracer, CFG.capIgnorarLimite = false, false, false, false, false
-		CFG.espMeusPets = false
+		CFG.espMeusPets, CFG.voar, CFG.atravessar = false, false, false
 		retema()
 		espForcar()
+		pcall(pararMovimento)
 		task.spawn(function() if Request then invocar("SetAiming", false) end end)
 		registrarNotificacao("PÂNICO: tudo desligado", "erro")
 	end
 	acao(pgInicio, "PÂNICO (desliga tudo)", panico, "perigo")
+	secao(pgInicio, "Movimento")
+	toggle(pgInicio, "Voar", CFG, "voar", function(on)
+		aplicarMovimento()
+		registrarNotificacao(on and "Voo ligado: o analógico segue a câmera" or "Voo desligado", "info")
+	end)
+	slider(pgInicio, "Velocidade do voo", CFG, "voarVel", 20, 180, 10, function(v) return math.floor(v) .. " studs/s" end)
+	toggle(pgInicio, "Atravessar parede", CFG, "atravessar", function(on)
+		aplicarMovimento()
+		registrarNotificacao(on and "Paredes liberadas. O chão continua sólido." or "Colisão de parede normal", "info")
+	end)
+	nota(pgInicio, "No voo, empurre o analógico olhando para cima ou para baixo. Atravessar não fura o chão nem deixa o voo descer através dele.")
 	solto(pgInicio)
 	local resumoInfo = infoCard(pgInicio, "Resumo: aguardando...")
 	local areaInfo = infoCard(pgInicio, "Próxima área: aguardando...")
@@ -3093,13 +3337,25 @@ local function construirUI()
 	toggle(pgCap, "Ir sozinho até a zona de caça", CFG, "cacaAuto")
 	ciclo(pgCap, "Como ir até lá", CFG, "cacaModo", { "Andar", "Teleporte" })
 	acao(pgCap, "Ir ao ponto de caça agora", function() task.spawn(irAteCaca, true) end)
+	acao(pgCap, "Salvar onde estou agora", function()
+		local root = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
+		if not root then registrarNotificacao("Personagem não encontrado", "erro"); return end
+		local p = root.Position
+		CFG.cacaPonto = { x = p.X, y = p.Y, z = p.Z }
+		registrarNotificacao(string.format("Ponto de caça salvo: %.0f, %.0f, %.0f", p.X, p.Y, p.Z), "ok")
+		mudou()
+	end)
 	slider(pgCap, "Tempo máx. para chegar", CFG, "cacaTimeout", 5, 40, 1, function(v) return math.floor(v) .. " s" end)
-	nota(pgCap, "Em 'Andar' o personagem caminha até o ponto e cruza a linha como você faria; 'Teleporte' pula direto. O ponto já vem salvo no script (dá para trocar em BazucaConfig.json, chave cacaPonto).")
+	nota(pgCap, "Em 'Andar' o personagem caminha até o ponto. 'Teleporte' pula direto. Use 'Salvar onde estou agora' parado depois da linha vermelha.")
 	secao(pgCap, "Escolha do alvo")
 	ciclo(pgCap, "Prioridade", CFG, "capPrioridade", { "Raridade", "Mais perto", "Menor área" })
 	seletorValor(pgCap, "Capturar a partir da área", function() return nomeArea(S.mundoAtual, math.floor(CFG.capAreaMin)) end,
 		function() return itensAreas(CFG.capAreaMin) end, function(id) CFG.capAreaMin = id end)
+	seletorValor(pgCap, "Capturar até a área", function()
+		return CFG.capAreaMax >= 99 and "Sem limite" or nomeArea(S.mundoAtual, math.floor(CFG.capAreaMax))
+	end, function() return itensAreas(CFG.capAreaMax, "max") end, function(id) CFG.capAreaMax = id end)
 	seletorEspecies(pgCap, "Espécies a capturar", CFG.capEspecies)
+	toggle(pgCap, "Avisar quando a espécie passar", CFG, "avisarEspecie")
 	toggle(pgCap, "Se não achar, qualquer espécie", CFG, "capFallbackQualquer")
 	toggle(pgCap, "Só o que falta no índice", CFG, "capSoFaltantes")
 	slider(pgCap, "Máx. por espécie (0 = sem limite)", CFG, "capMaxPorEspecie", 0, 20, 1, function(v) return (v or 0) <= 0 and "sem limite" or tostring(math.floor(v)) end)
@@ -3120,6 +3376,14 @@ local function construirUI()
 	secao(pgCap, "Depois da captura")
 	toggle(pgCap, "Pular animação de captura (experimental)", CFG, "capPularAnim")
 	nota(pgCap, "Esconde as telas grandes (trevos, LUCKY, SIZE) que aparecem após capturar. O RetryHunt continua automático; o servidor só espera o cooldown.")
+	secao(pgCap, "Quando parar", true)
+	toggle(pgCap, "Parar ao capturar mutação", CFG, "pararMutacao")
+	toggle(pgCap, "Parar ao capturar tamanho grande", CFG, "pararTamanho")
+	toggle(pgCap, "Pausar se eu mexer no personagem", CFG, "pausarAoMover", function() aplicarMovimento() end)
+	slider(pgCap, "Pausa depois que eu mexer", CFG, "pausaMoverSeg", 1, 20, 1, function(v) return math.floor(v) .. " s" end)
+	toggle(pgCap, "Trocar de servidor sem alvo", CFG, "hopSemAlvo")
+	slider(pgCap, "Minutos sem alvo para trocar", CFG, "hopMinutos", 1, 15, 1, function(v) return math.floor(v) .. " min" end)
+	nota(pgCap, "Mutação e tamanho só são conhecidos depois do tiro. Tamanho grande: Large, Huge, Giant e parecidos. A troca de servidor usa a área e as espécies que você marcou.")
 	secao(pgCap, "Ritmo e segurança", true)
 	slider(pgCap, "Delay extra após o cooldown", CFG, "capDelayExtra", 0, 5, 0.1, function(v) return string.format("%.1f s", v) end)
 	slider(pgCap, "Parar após N capturas (0 = nunca)", CFG, "capLimite", 0, 500, 5, function(v) return v == 0 and "nunca" or tostring(math.floor(v)) end)
@@ -3171,6 +3435,9 @@ local function construirUI()
 	secao(pgCfg, "Sessão", true)
 	toggle(pgCfg, "Notificações da sessão", CFG, "qolNotificar")
 	toggle(pgCfg, "Auto-salvar config", CFG, "qolAutoSalvar", function(on) if on then salvarConfig() end end)
+	toggle(pgCfg, "Anti-AFK", CFG, "antiAfk")
+	toggle(pgCfg, "Coletar recompensa sozinho", CFG, "recompensaAuto")
+	nota(pgCfg, "Anti-AFK impede o chute por ficar parado. A recompensa aperta o botão de Claim/Coletar quando ele aparece na tela.")
 	local arcosSig = ""
 	local function atualizarArcos()
 		local ids = {}
@@ -3525,7 +3792,7 @@ local function iniciar()
 		if CFG.raridadesCap[n] == nil then CFG.raridadesCap[n] = true end
 	end
 	apiUI = construirUI()
-	registrarNotificacao("Bazuca v3.4 carregado", "info")
+	registrarNotificacao("Bazuca v3.5 carregado", "info")
 	if not resolverRemotes() then
 		registrarNotificacao("Remotes Archery não encontrados (PlaceId correto?)", "erro")
 		return
@@ -3542,6 +3809,7 @@ local function iniciar()
 		while vivo do
 			local ok, err = pcall(analisarAlvos)
 			S.erroAnalise = (not ok) and tostring(err) or nil
+			if ok then pcall(vigiarEspecies) end
 			if not ok then registrarNotificacao("Erro na análise: " .. tostring(err)) task.wait(2) end
 			task.wait(CFG.perf and 0.5 or 0.25)
 		end
@@ -3554,11 +3822,15 @@ local function iniciar()
 	iniciarAnimacao()
 	iniciarWebhook()
 	iniciarDedo()
+	iniciarAntiAfk()
+	iniciarRecompensa()
+	iniciarMovimento()
 end
 local function fechar()
 	if not vivo then return end
 	vivo = false
 	CFG.capLigado = false
+	pcall(pararMovimento)
 	for _, c in ipairs(conexoes) do pcall(function() c:Disconnect() end) end
 	pcall(limparESP)
 	pcall(function() if espRaiz then espRaiz:Destroy() end end)
