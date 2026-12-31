@@ -1,4 +1,4 @@
--- Luau | Bazuca para Animais v3.6.1 | PlaceId 105595312059255 (arquivo único)
+-- Luau | Bazuca para Animais v3.6.2 | PlaceId 105595312059255 (arquivo único)
 if not game:IsLoaded() then game.Loaded:Wait() end
 local CFG = {
 	tecla = "RightShift",
@@ -203,10 +203,10 @@ local function checarMeta()
 	local rg = rangeAtual()
 	if coins and coins > 0 and not qol.baseCoins then qol.baseCoins = coins end
 	if rg > 0 and not qol.baseRange then qol.baseRange = rg end
-	if qol.metaAvisou then return true end
 	local mc = META_COINS[tostring(CFG.metaCoins)] or 0
 	local mr = META_RANGE[tostring(CFG.metaRange)] or 0
-	if mc <= 0 and mr <= 0 then return false end
+	if mc <= 0 and mr <= 0 then qol.metaAvisou = false; return false end
+	if qol.metaAvisou then return false end
 	local motivo
 	if mc > 0 and qol.baseCoins and coins and (coins - qol.baseCoins) >= mc then
 		motivo = "coins +" .. abreviar(coins - qol.baseCoins)
@@ -1686,7 +1686,7 @@ local function enfileirar(embed)
 	wh.fila[#wh.fila + 1] = { username = "Bazuca", embeds = { embed } }
 end
 local function rodape()
-	return { text = "Bazuca v3.6.1 · " .. tostring(lp.DisplayName or lp.Name) }
+	return { text = "Bazuca v3.6.2 · " .. tostring(lp.DisplayName or lp.Name) }
 end
 local SESSAO_ARQ = "BazucaSessao.json"
 local function gravarSessao()
@@ -2620,6 +2620,7 @@ local function construirUI()
 		fit()
 	end
 	posicionar("salvo")
+	local arrasto
 	conectar(gui:GetPropertyChangedSignal("AbsoluteSize"), function()
 		if arrasto then return end
 		caber()
@@ -2669,7 +2670,6 @@ local function construirUI()
 	local area = criar("Frame", { Size = UDim2.new(1, -16, 1, -112), Position = UDim2.fromOffset(8, 54), BackgroundTransparency = 1, ZIndex = 13 }, main)
 	local barraAbas = criar("Frame", { Size = UDim2.new(1, 0, 0, 52), Position = UDim2.new(0, 0, 1, -52), BorderSizePixel = 0, ZIndex = 20 }, main)
 	local barraLinha = criar("Frame", { Size = UDim2.new(1, 0, 0, 1), BorderSizePixel = 0, ZIndex = 21 }, barraAbas)
-	local arrasto
 	local function iniciarArrasto(i)
 		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
 			arrasto = { ini = Vector2.new(i.Position.X, i.Position.Y), pos = main.AbsolutePosition, ok = false }
@@ -4037,7 +4037,7 @@ local function iniciar()
 		if CFG.raridadesCap[n] == nil then CFG.raridadesCap[n] = true end
 	end
 	apiUI = construirUI()
-	registrarNotificacao("Bazuca v3.6.1 carregado", "info")
+	registrarNotificacao("Bazuca v3.6.2 carregado", "info")
 	if not resolverRemotes() then
 		registrarNotificacao("Remotes Archery não encontrados (PlaceId correto?)", "erro")
 		return
