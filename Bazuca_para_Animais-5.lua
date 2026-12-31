@@ -1,4 +1,4 @@
--- Luau | Bazuca para Animais v3.6 | PlaceId 105595312059255 (arquivo único)
+-- Luau | Bazuca para Animais v3.6.1 | PlaceId 105595312059255 (arquivo único)
 if not game:IsLoaded() then game.Loaded:Wait() end
 local CFG = {
 	tecla = "RightShift",
@@ -194,7 +194,8 @@ end
 local function ehTamanhoGrande(sz)
 	return TAM_GRANDE[string.lower(tostring(sz or ""))] == true
 end
-local qol = { baseCoins = nil, baseRange = nil, metaAvisou = false, fase = "caca", faseAte = 0, fogEnd = nil, arcoPausa = 0, arcoTrava = nil, arcoAviso = 0, velBase = setmetatable({}, { __mode = "k" }) }
+local qol = { baseCoins = nil, baseRange = nil, metaAvisou = false, fase = "caca", faseAte = 0, fogEnd = nil, arcoPausa = 0, arcoTrava = nil, arcoAviso = 0, velBase = {} }
+local rangeAtual
 local META_COINS = { off = 0, ["100K"] = 1e5, ["500K"] = 5e5, ["1M"] = 1e6, ["5M"] = 5e6, ["10M"] = 1e7, ["50M"] = 5e7 }
 local META_RANGE = { off = 0, ["1K"] = 1e3, ["5K"] = 5e3, ["25K"] = 2.5e4, ["100K"] = 1e5, ["500K"] = 5e5 }
 local function checarMeta()
@@ -272,7 +273,7 @@ local function uidsDe(inv)
 	end
 	return s
 end
-local function rangeAtual()
+function rangeAtual()
 	if CFG.rangeManual > 0 then return CFG.rangeManual end
 	return tonumber(S.range) or 0
 end
@@ -1685,7 +1686,7 @@ local function enfileirar(embed)
 	wh.fila[#wh.fila + 1] = { username = "Bazuca", embeds = { embed } }
 end
 local function rodape()
-	return { text = "Bazuca v3.6 · " .. tostring(lp.DisplayName or lp.Name) }
+	return { text = "Bazuca v3.6.1 · " .. tostring(lp.DisplayName or lp.Name) }
 end
 local SESSAO_ARQ = "BazucaSessao.json"
 local function gravarSessao()
@@ -1845,6 +1846,8 @@ local function iniciarWebhook()
 		end
 	end)
 end
+local boot = {}
+do
 local dedo = { semeado = nil, visto = {}, gasto = {}, ultimo = nil, total = 0, ultimoQuando = 0 }
 local PALAVRAS_DEDO = { "boost", "finger", "hand", "pointer", "tapbtn", "tapbutton", "speedup", "speed_up" }
 local EMOJIS_DEDO = { "👆", "☝", "☝️", "👇", "👉", "👈", "🫵", "✋" }
@@ -2043,6 +2046,14 @@ local function gerarRelatorio()
 	end
 	return table.concat(l, "\n")
 end
+boot.iniciarDedo = iniciarDedo
+boot.gerarRelatorio = gerarRelatorio
+boot.candidato = candidatoClicavel
+boot.visivel = visivelDeVerdade
+boot.clicarGui = clicarGui
+boot.clicarPorToque = clicarPorToque
+end
+do
 local function iniciarTreino()
 	task.spawn(function()
 		local ultimoChar
@@ -2176,7 +2187,7 @@ local function iniciarRecompensa()
 				if agora - ultimo < 6 then return end
 				local atuais = {}
 				for _, d in ipairs(playerGui:GetDescendants()) do
-					if candidatoClicavel(d) and visivelDeVerdade(d) and not ehNosso(d) then
+					if boot.candidato(d) and boot.visivel(d) and not ehNosso(d) then
 						local s = d.AbsoluteSize
 						if s.X >= 40 and s.Y >= 24 and s.X <= 420 and s.Y <= 160 then
 							local nome = string.lower(d.Name .. " " .. (d:IsA("TextButton") and d.Text or ""))
@@ -2194,9 +2205,9 @@ local function iniciarRecompensa()
 					if not gasto[d] then
 						gasto[d] = true
 						ultimo = agora
-						clicarGui(d)
+						boot.clicarGui(d)
 						task.wait(0.2)
-						if d.Parent and visivelDeVerdade(d) then clicarPorToque(d) end
+						if d.Parent and boot.visivel(d) then boot.clicarPorToque(d) end
 						registrarNotificacao("Recompensa: botão apertado (" .. d.Name .. ")", "ok")
 						return
 					end
@@ -2491,6 +2502,17 @@ local function iniciarExtras()
 		aplicarVelocidade()
 		if CFG.semNeblina then aplicarNeblina() end
 	end)
+end
+boot.iniciarTreino = iniciarTreino
+boot.iniciarQoL = iniciarQoL
+boot.vigiar = vigiarEspecies
+boot.antiAfk = iniciarAntiAfk
+boot.recompensa = iniciarRecompensa
+boot.parar = pararMovimento
+boot.aplicar = aplicarMovimento
+boot.mover = iniciarMovimento
+boot.extras = iniciarExtras
+boot.restaurar = restaurarAmbiente
 end
 local THEMES = {
 	Ametista = { bg = Color3.fromRGB(13, 16, 22), bgDeep = Color3.fromRGB(8, 10, 14), side = Color3.fromRGB(22, 27, 36),
@@ -3464,20 +3486,20 @@ local function construirUI()
 		CFG.velWalk = 16
 		retema()
 		espForcar()
-		pcall(pararMovimento)
+		pcall(boot.parar)
 		task.spawn(function() if Request then invocar("SetAiming", false) end end)
 		registrarNotificacao("PÂNICO: tudo desligado", "erro")
 	end
 	acao(pgInicio, "PÂNICO (desliga tudo)", panico, "perigo")
 	secao(pgInicio, "Movimento")
 	toggle(pgInicio, "Voar", CFG, "voar", function(on)
-		aplicarMovimento()
+		boot.aplicar()
 		registrarNotificacao(on and "Voo ligado: o analógico segue a câmera" or "Voo desligado", "info")
 	end)
 	slider(pgInicio, "Velocidade do voo", CFG, "voarVel", 20, 180, 10, function(v) return math.floor(v) .. " studs/s" end)
 	slider(pgInicio, "Velocidade ao andar", CFG, "velWalk", 16, 120, 4, function(v) return v <= 16 and "normal" or (math.floor(v) .. "") end)
 	toggle(pgInicio, "Atravessar parede", CFG, "atravessar", function(on)
-		aplicarMovimento()
+		boot.aplicar()
 		registrarNotificacao(on and "Paredes liberadas. O chão continua sólido." or "Colisão de parede normal", "info")
 	end)
 	nota(pgInicio, "No voo, empurre o analógico olhando para cima ou para baixo. Atravessar não fura o chão nem deixa o voo descer através dele.")
@@ -3584,7 +3606,7 @@ local function construirUI()
 	secao(pgCap, "Quando parar", true)
 	toggle(pgCap, "Parar ao capturar mutação", CFG, "pararMutacao")
 	toggle(pgCap, "Parar ao capturar tamanho grande", CFG, "pararTamanho")
-	toggle(pgCap, "Pausar se eu mexer no personagem", CFG, "pausarAoMover", function() aplicarMovimento() end)
+	toggle(pgCap, "Pausar se eu mexer no personagem", CFG, "pausarAoMover", function() boot.aplicar() end)
 	slider(pgCap, "Pausa depois que eu mexer", CFG, "pausaMoverSeg", 1, 20, 1, function(v) return math.floor(v) .. " s" end)
 	toggle(pgCap, "Trocar de servidor sem alvo", CFG, "hopSemAlvo")
 	slider(pgCap, "Minutos sem alvo para trocar", CFG, "hopMinutos", 1, 15, 1, function(v) return math.floor(v) .. " min" end)
@@ -3599,7 +3621,7 @@ local function construirUI()
 	secao(pgCap, "Ferramentas", true)
 	acao(pgCap, "Copiar diagnóstico (barreira, arcos, alvos)", function()
 		task.spawn(function()
-			local txt = gerarRelatorio()
+			local txt = boot.gerarRelatorio()
 			if type(setclipboard) == "function" then pcall(setclipboard, txt) end
 			if type(writefile) == "function" then pcall(writefile, "BazukaDiag.txt", txt) end
 			print(txt)
@@ -4015,7 +4037,7 @@ local function iniciar()
 		if CFG.raridadesCap[n] == nil then CFG.raridadesCap[n] = true end
 	end
 	apiUI = construirUI()
-	registrarNotificacao("Bazuca v3.6 carregado", "info")
+	registrarNotificacao("Bazuca v3.6.1 carregado", "info")
 	if not resolverRemotes() then
 		registrarNotificacao("Remotes Archery não encontrados (PlaceId correto?)", "erro")
 		return
@@ -4032,31 +4054,31 @@ local function iniciar()
 		while vivo do
 			local ok, err = pcall(analisarAlvos)
 			S.erroAnalise = (not ok) and tostring(err) or nil
-			if ok then pcall(vigiarEspecies) end
+			if ok then pcall(boot.vigiar) end
 			if not ok then registrarNotificacao("Erro na análise: " .. tostring(err)) task.wait(2) end
 			task.wait(CFG.perf and 0.5 or 0.25)
 		end
 	end)
 	iniciarESP()
 	iniciarAutoCapture()
-	iniciarQoL()
-	iniciarTreino()
+	boot.iniciarQoL()
+	boot.iniciarTreino()
 	iniciarLeituraRange()
 	iniciarAnimacao()
 	iniciarWebhook()
-	iniciarDedo()
-	iniciarAntiAfk()
-	iniciarRecompensa()
-	iniciarMovimento()
-	iniciarExtras()
+	boot.iniciarDedo()
+	boot.antiAfk()
+	boot.recompensa()
+	boot.mover()
+	boot.extras()
 end
 local function fechar()
 	if not vivo then return end
 	vivo = false
 	CFG.capLigado = false
-	pcall(pararMovimento)
+	pcall(boot.parar)
 	for _, c in ipairs(conexoes) do pcall(function() c:Disconnect() end) end
-	pcall(restaurarAmbiente)
+	pcall(boot.restaurar)
 	pcall(limparESP)
 	pcall(function() if espRaiz then espRaiz:Destroy() end end)
 	pcall(function() if tracerGui then tracerGui:Destroy() end end)
